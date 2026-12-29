@@ -2,6 +2,8 @@
 
 [浏览器试玩](https://xiezhengtao13-sys.github.io/legion5v5/) · [Windows x64 下载](https://github.com/xiezhengtao13-sys/legion5v5/releases/latest/download/Legion5v5-Windows-x64.zip)
 
+> **[版权声明](NOTICE.md)**　本项目为非官方学习项目，仅供参考与学习使用，不涉及任何商业价值，不用于任何商业用途。游戏名称、商标、角色、美术、音效等相关内容的版权及其他权利归原权利人所有。如有侵权，请通过 [GitHub Issues](https://github.com/xiezhengtao13-sys/legion5v5/issues/new) 联系，核实后将及时删除。
+
 单人控制一名英雄，与 4 名 AI 队友迎战 5 名 AI 对手。选择英雄和分路，跟随兵线推塔，摧毁对方主水晶获胜。可选简单、标准、困难三档难度，也可进入自由练习。对战在本机运行，无需账号，不含联机匹配。
 
 ![对局实机画面](docs/lane.png)
@@ -25,5 +27,11 @@
 - `docs` 用于 GitHub Pages，包含试玩页面和浏览器运行资源。
 - `Source/Runtime` 和 `Source/Data` 收录桌面版的 Unity C# 对战逻辑、配置与测试代码。网页端沿用同一场景，改用内置中文字体、浏览器持久化路径并停用桌面命令行参数。
 - `Source/LegionWeb.cs` 是 Unity 2022.3.62f3 的网页构建入口。仓库未附带可编辑的场景、美术工程、原始安装包或解包工具。直接试玩请使用上方链接。
+
+## 部署与更新
+
+将 Pages 的发布目录设为 main 分支的 `/docs`。本地预览可在仓库根目录运行 `python -m http.server 8080 --bind 127.0.0.1 --directory docs`，再打开 [本机试玩页](http://127.0.0.1:8080/)。加载器依赖安全上下文，请使用 HTTPS 或本机地址。
+
+已有完整场景工程时，在单独的工程副本上使用 `python Source/web_runtime.py <工程副本路径> <NotoSansSC.ttf路径>` 将运行脚本和字体写入副本。用 WebGL 目标执行 `LegionWeb.Build`，然后在仓库下执行 `python Source/package_web.py <工程副本路径>/Web/Build` 来打包浏览器资源。
 
 非官方重建版本，部分技能、装备时序、视野和 AI 判断采用近似实现。网页字体使用 Noto Sans SC，见 [SIL Open Font License](docs/OFL.txt)。游戏名称、美术和音效归相应权利人所有。

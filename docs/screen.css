@@ -1,0 +1,51 @@
+*{box-sizing:border-box}
+:root{color-scheme:dark;--gold:#e8c380;--mint:#71dbc5;--line:#293c41}
+body{margin:0 auto;background:radial-gradient(ellipse at 55% 20%,#112932,transparent 72%),#070f14;color:#f5f2e8;font:15px/1.5 system-ui,"Microsoft YaHei",sans-serif;width:min(1240px,94vw,calc((100vh - 160px)*1.7778));min-width:min(94vw,880px)}
+header,nav,.brand,.bar,.bar>div,aside{display:flex;align-items:center}
+header,.bar,aside{justify-content:space-between}
+header{height:78px}
+.brand{font:700 23px Georgia;letter-spacing:.16em;gap:12px}
+.brand i{font:normal 16px Georgia;color:var(--gold);letter-spacing:.09em}
+a,button{font:inherit;color:inherit;background:none;text-decoration:none;border:none;cursor:pointer}
+a:hover,button:hover{color:var(--gold)}
+nav{gap:24px;font-size:14px;color:#c9d7d9}
+.download{border:1px solid #846f48;padding:7px 16px;color:var(--gold)}
+.download:hover{background:#e8c38015}
+#stage{position:relative;isolation:isolate;aspect-ratio:16/9;box-shadow:0 16px 64px #0006;background:#03090b;overflow:hidden}
+canvas,#cover{position:absolute;inset:0;width:100%;height:100%;outline:none}
+canvas{object-fit:contain}
+#cover{background:linear-gradient(90deg,#061216fa 0%,#08181be8 25%,#07161940 64%,#101f1510),linear-gradient(0deg,#030d13ad,transparent 37%,transparent 78%,#08121277),url(lane.png) 37% 45% / 177% auto no-repeat;display:flex;align-items:center;border:1px solid #887549}
+[hidden]{display:none!important}
+#cover:after,#cover:before{content:"";position:absolute;width:22px;height:22px;border:solid var(--gold);pointer-events:none}
+#cover:before{left:6px;top:6px;border-width:2px 0 0 2px}
+#cover:after{right:6px;bottom:6px;border-width:0 2px 2px 0}
+.intro{padding:3% 7%;width:100%}
+.tag{color:var(--gold);font:600 clamp(10px,1.05vw,14px) Georgia;letter-spacing:.28em}
+h1{font:900 clamp(35px,6.3vw,82px)/1.2 "STKaiti","KaiTi","Songti SC",serif;letter-spacing:.08em;margin:2% 0 1%;text-shadow:0 5px 14px #0009}
+h2{font-weight:500;font-size:clamp(13px,1.6vw,21px);letter-spacing:.17em;color:#f4d9a2;margin:0}
+h2 span{font-size:.63em;vertical-align:middle}
+.desc{color:#d2dfdd;line-height:1.9;font-size:clamp(13px,1.15vw,16px);margin:3% 0 4%}
+#play{background:linear-gradient(115deg,#f4dba2,#ddb168);border:1px solid #ffeccc;box-shadow:inset 0 0 0 3px #b89153;color:#192124;font-weight:700;letter-spacing:.12em;padding:1.05% 5.5%;font-size:clamp(14px,1.45vw,20px);transition:.18s}
+#play:hover{filter:brightness(1.1);transform:translateY(-1px)}
+#play:disabled{opacity:.5;cursor:wait}
+progress{width:45%;height:12px;accent-color:var(--mint)}
+#status{color:#b6cbc7;margin:1.5% 0 0;font-size:clamp(11px,1vw,14px);max-width:80%}
+.bar{background:#102028;border:1px solid var(--line);padding:0 20px;height:58px;position:relative}
+.dot{height:7px;width:7px;border-radius:50%;background:var(--mint);margin-right:12px;box-shadow:0 0 12px #51bda8}
+.bar button{color:#dce5e3;padding:8px 0 8px 21px}
+.bar button:hover{color:var(--mint)}
+.bar svg{vertical-align:middle;margin-right:4px}
+.fade,aside{font-size:14px;color:#a9bcc0}
+aside{padding:20px 3%;border-bottom:1px solid var(--line)}
+footer{color:#81959c;text-align:center;padding:18px;font-size:12px}
+dialog{background:#10212a;border:1px solid #957944;width:min(92vw,480px);padding:24px;color:#e9eeed}
+dialog::backdrop{background:#000b}
+dialog form{float:right;font-size:24px}
+dialog h3{margin:4px 0;font-size:22px;color:var(--gold)}
+dialog p{color:#bacaD0;font-size:13px}
+dl{display:grid;grid-template-columns:1fr 1fr;row-gap:10px}
+dd{margin:0;color:var(--gold);text-align:right}
+#stage:fullscreen{width:100vw;height:100vh;background:black}
+@media(max-width:770px){header{height:60px}.fade,.desc,aside,.brand i{display:none}.brand{font-size:17px;gap:6px}.brand img{width:28px}nav{gap:10px;font-size:12px}.download{padding:6px}.bar{font-size:12px;padding:0 12px;height:46px}.bar button{padding-left:12px}h2{margin-bottom:4%}#status{margin-top:2%}.intro{padding:3% 6%}#cover{background-position:37% 45%}}
+
+footer{line-height:2;color:#9ab0b7}footer a{text-decoration:underline;color:var(--gold)}.intro small{display:block;font-size:clamp(10px,.9vw,13px);margin-top:7px;color:#a6bab7}

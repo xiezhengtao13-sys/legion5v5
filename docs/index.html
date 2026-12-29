@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#081318">
+<title>Legion 5v5 · 自由之战人机试玩</title>
+<link rel="icon" href="crest.svg">
+<link rel="stylesheet" href="screen.css">
+<script defer src="play.js"></script>
+</head>
+<body>
+<header>
+  <div class="brand"><img src="crest.svg" alt="" width="37" height="42"> LEGION <i>5V5</i></div>
+  <nav><a href="https://github.com/xiezhengtao13-sys/legion5v5" target="_blank" rel="noopener">GitHub ↗</a>
+  <a class="download" href="https://github.com/xiezhengtao13-sys/legion5v5/releases/latest/download/Legion5v5-Windows-x64.zip">↓　Windows 版</a></nav>
+</header>
+<main>
+<section id="stage" aria-label="游戏窗口">
+  <canvas id="game" width="1280" height="720" tabindex="0" aria-label="5v5 对战"></canvas>
+  <div id="cover">
+    <div class="intro">
+      <div class="tag">LEGION　 /　 5 V 5</div>
+      <h1>自由之战</h1>
+      <h2>单人战场　<span>◆</span>　人机对战</h2>
+      <p class="desc">选择你的英雄，与四名 AI 队友并肩推进。<br>突破三路防线，摧毁敌方主水晶。</p>
+      <button id="play" disabled>▶　开始试玩</button>
+      <progress id="load" max="1" value="0" hidden></progress>
+      <p id="status" role="status">正在检查试玩资源…</p>
+      <small>非官方试玩　·　仅供参考与学习　·　侵删</small>
+    </div>
+  </div>
+</section>
+<section class="bar">
+  <div><span class="dot"></span> <strong>5v5 峡谷</strong><span class="fade">　/　66 位英雄　·　三档难度</span></div>
+  <div><button id="help">⌨　操作指南</button><button id="full"><svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 7V2H7M13 2H18V7M18 13V18H13M7 18H2V13"/></svg> 全屏</button></div>
+</section>
+<aside><span>右键　移动 / 攻击</span><span>Q W E　技能</span><span>B　商店</span><span>R　回城</span><span>Esc　暂停</span></aside>
+<footer><strong>版权声明</strong>　非官方重建版，仅供参考与学习使用，不涉及任何商业价值，不用于任何商业用途。<br>相关版权归原权利人所有。如有侵权，请<a href="https://github.com/xiezhengtao13-sys/legion5v5/issues/new" rel="noopener" target="_blank">联系删除</a>，核实后将及时处理。　<a href="OFL.txt">字体许可</a></footer>
+</main>
+<dialog id="guide">
+  <form method="dialog"><button aria-label="关闭">×</button></form>
+  <h3>操作指南</h3>
+  <p>选择英雄与分路，点击「开始 5v5 人机对战」。</p>
+  <dl>
+    <dt>移动或攻击 / 停止</dt><dd>鼠标右键 / S</dd>
+    <dt>释放技能 / 升级</dt><dd>Q W E / Ctrl + 技能键</dd>
+    <dt>购买 / 主动装备</dt><dd>B / 1 – 6</dd>
+    <dt>回城</dt><dd>R</dd>
+    <dt>购眼 / 插眼 / 扫描</dt><dd>G / Z / X</dd>
+    <dt>全图 / 跟随 / 缩放</dt><dd>F / 空格 / 滚轮</dd>
+    <dt>战况 / 开发者界面</dt><dd>F9 / F10</dd>
+    <dt>暂停 / 返回选人</dt><dd>Esc / Tab</dd>
+  </dl>
+  <p>全屏时按 Esc 可能先退出全屏。打开指南不会暂停对局。</p>
+</dialog>
+</body></html>

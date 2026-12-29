@@ -1,0 +1,72 @@
+{
+  "bytes": 134782359,
+  "loader": "loader-8e5e44b2fb9658e0.js",
+  "code": {
+    "size": 17744563,
+    "type": "application/wasm",
+    "parts": [
+      {
+        "name": "code-0b537a2765e11472bcc6.bin",
+        "bytes": 5578127,
+        "hash": "0b537a2765e11472bcc6353ed6bf6d25e01ed9eaad6f5ac785b1a35e408460f7"
+      }
+    ]
+  },
+  "framework": {
+    "size": 372455,
+    "type": "application/javascript",
+    "parts": [
+      {
+        "name": "framework-59f993dfe820cf53eba2.bin",
+        "bytes": 78532,
+        "hash": "59f993dfe820cf53eba28fe26d8c8b026f5f42c424108a13150115f34536af29"
+      }
+    ]
+  },
+  "data": {
+    "size": 150938377,
+    "type": "application/octet-stream",
+    "parts": [
+      {
+        "name": "data-35fff80a329b65515492.bin",
+        "bytes": 16777216,
+        "hash": "35fff80a329b65515492e3fa23d7a339f57921b77831dbc38e5853673365083d"
+      },
+      {
+        "name": "data-fda29ae68459bc762c82.bin",
+        "bytes": 16777216,
+        "hash": "fda29ae68459bc762c82d1ab69fd93456940cf074f183c3dc76d456f85c77b8f"
+      },
+      {
+        "name": "data-68c8d4c117f45c6805a1.bin",
+        "bytes": 16777216,
+        "hash": "68c8d4c117f45c6805a1d11fdf9c6f4d1bdb4cc6fcaf2bdbe792c6ca59d4ea74"
+      },
+      {
+        "name": "data-49b716c88491cd33df5f.bin",
+        "bytes": 16777216,
+        "hash": "49b716c88491cd33df5f9a4dd7851172ad8d76a4e61035b41cd4328e6e1b2792"
+      },
+      {
+        "name": "data-edf5f3669205a202b08b.bin",
+        "bytes": 16777216,
+        "hash": "edf5f3669205a202b08bcff9097ba917ee3369e1f935c34da68f59a1f3b4a2ff"
+      },
+      {
+        "name": "data-957dd507d77332712ae8.bin",
+        "bytes": 16777216,
+        "hash": "957dd507d77332712ae83c84a3b79a521134458b1401eb488dd1b3603dffa3f7"
+      },
+      {
+        "name": "data-37f6e8b5693cc0559b5c.bin",
+        "bytes": 16777216,
+        "hash": "37f6e8b5693cc0559b5c0dc08c668f854c059d02f04c259244e3c51f8870588b"
+      },
+      {
+        "name": "data-f1e805c872bf03b506bb.bin",
+        "bytes": 11685188,
+        "hash": "f1e805c872bf03b506bbf68bd4a9ff75bbf98b6b8142daaf511d865694b51428"
+      }
+    ]
+  }
+}
