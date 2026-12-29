@@ -61,9 +61,13 @@ public sealed class MapLoadoutSelection : MonoBehaviour
         Select(SelectedIndex); OpenMenu();
     }
 
+    float nextPreview;
     void Update()
     {
-        if(MenuOpen) previewCamera.Render();
+        if(MenuOpen && Time.unscaledTime>=nextPreview) {
+            previewCamera.Render();
+            nextPreview=Time.unscaledTime+.04f;
+        }
         if(!automated && !MenuOpen && Input.GetKeyDown(KeyCode.Tab)) OpenMenu();
         if(!automated && MenuOpen && Input.GetKeyDown(KeyCode.Escape)) Application.Quit();
     }

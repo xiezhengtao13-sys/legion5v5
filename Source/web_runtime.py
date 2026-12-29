@@ -17,6 +17,10 @@ copyfile(sys.argv[2],res/'LegionUI.ttf')
 editor=web/'Assets/Editor'
 editor.mkdir(exist_ok=True)
 copyfile(source.parent/'LegionWeb.cs',editor/'LegionWeb.cs')
+plugins=web/'Assets/Plugins/WebGL'
+plugins.mkdir(exist_ok=True,parents=True)
+copyfile(source.parent/'Legion.jslib',plugins/'Legion.jslib')
+copyfile(source.parent/'WebPilot.cs',runtime/'WebPilot.cs')
 for script in source.glob('*.cs'):
     p=runtime/script.name
     text=(source/p.name).read_text('utf-8-sig')

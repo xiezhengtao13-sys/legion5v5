@@ -17,7 +17,7 @@ def package(source, docs):
         data=(source/(prefix+ext)).read_bytes()
         entry=info[key]={'size':len(data),'type':mime,'parts':[]}
         compressed=gzip.compress(data,compresslevel=6,mtime=0)
-        step=16*1024**2
+        step=4*1024**2
         for offset in range(0,len(compressed),step):
             buf=compressed[offset:offset+step]
             sha=digest(buf)

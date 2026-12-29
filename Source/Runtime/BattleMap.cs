@@ -3,8 +3,15 @@ using System.Linq;
 
 // Cache the static terrain once. Markers and camera bounds use the same projection as clicks.
 public sealed class BattleMap {
-    static readonly Rect Panel=new Rect(990,397,275,309);
-    static readonly Rect Tiles=new Rect(996,403,263,263);
+#if UNITY_WEBGL
+    static Rect Panel=>WebPilot.Touch ? new Rect(1022,66,242,242) : DesktopPanel;
+    static Rect Tiles=>WebPilot.Touch ? new Rect(1028,72,230,230) : DesktopTiles;
+#else
+    static Rect Panel=>DesktopPanel;
+    static Rect Tiles=>DesktopTiles;
+#endif
+    static readonly Rect DesktopPanel=new Rect(990,397,275,309);
+    static readonly Rect DesktopTiles=new Rect(996,403,263,263);
     static readonly Vector3 Center=new Vector3(3,.3f,0);
     const float Half=77;
     readonly CombatDemo combat;
@@ -136,6 +143,9 @@ public sealed class BattleMap {
         }
         if(combat.Player.Alive) Dot(Project(combat.Player.transform.position),10,new Color(.55f,1,.38f));
         GUI.color=prev;
+#if UNITY_WEBGL
+        if(WebPilot.Touch)return;
+#endif
         GUI.Label(new Rect(994,669,267,30),"左键查看   右键移动   空格跟随",new GUIStyle(GUI.skin.label) { fontSize=15,alignment=TextAnchor.MiddleCenter });
     }
 }

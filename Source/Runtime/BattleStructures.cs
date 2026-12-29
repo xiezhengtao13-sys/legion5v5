@@ -161,8 +161,24 @@ public sealed class BattleStructures : MonoBehaviour
     }
     IEnumerable<CombatUnit> Targets() { return combat.World.Units; }
     public CombatUnit AcquireDefenceTarget(CombatUnit unit) {
-        return Targets().Where(t=>t.Alive && combat.Seen(unit.team,t) && t.team!=unit.team && (t.kind==CombatUnit.Kind.Hero || t.kind==CombatUnit.Kind.Minion) && combat.InRange(unit,t))
-            .OrderBy(t=>t.kind!=CombatUnit.Kind.Minion).ThenBy(t=>(t.transform.position-unit.transform.position).sqrMagnitude).FirstOrDefault();
+        return BestTarget(unit,true);
+    }
+    // Preserve stable minion-first, distance-second ordering without allocating a sorted list.
+    CombatUnit BestTarget(CombatUnit unit,bool defense) {
+        var origin=unit.transform.position;
+        CombatUnit winner=null;
+        bool soldier=false;
+        float best=float.PositiveInfinity;
+        foreach(var t in Targets()) {
+            if(t.team==unit.team || !t.Alive)continue;
+            bool minion=t.kind==CombatUnit.Kind.Minion;
+            if(!minion && (soldier || t.kind!=CombatUnit.Kind.Hero))continue;
+            float d=(t.transform.position-origin).sqrMagnitude;
+            if((!defense && d>=36) || minion==soldier && d>=best)continue;
+            if(!combat.Seen(unit.team,t) || defense && !combat.InRange(unit,t))continue;
+            best=d;winner=t;soldier=minion;
+        }
+        return winner;
     }
     void Heal(CombatUnit fountain,CombatUnit target)
     {
@@ -232,9 +248,7 @@ public sealed class BattleStructures : MonoBehaviour
             if(!unit.AttackLocked && soldier.target!=null && soldier.target.Alive && combat.InRange(unit,soldier.target)) { combat.TryWindup(unit,soldier.target);combat.ResolveWindup(unit); }return; }
         if(Time.time>=soldier.scanAt && !unit.WindingUp) {
             soldier.scanAt=Time.time+.3f;
-            soldier.target=Targets().Where(t=>t!=unit && t.Alive && combat.Seen(unit.team,t) && t.team!=unit.team && (t.kind==CombatUnit.Kind.Hero || t.kind==CombatUnit.Kind.Minion) &&
-                (t.transform.position-unit.transform.position).sqrMagnitude<36).OrderBy(t=>t.kind!=CombatUnit.Kind.Minion)
-                .ThenBy(t=>(t.transform.position-unit.transform.position).sqrMagnitude).FirstOrDefault();
+            soldier.target=BestTarget(unit,false);
             if(soldier.target==null && soldier.point>=soldier.route.waypoints.Length) soldier.target=Objective(unit.team,unit.lane,unit.transform.position);
         }
         if(Time.time<unit.tauntUntil && unit.controlSource!=null && unit.controlSource.Alive) soldier.target=unit.controlSource;

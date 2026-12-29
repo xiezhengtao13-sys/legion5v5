@@ -7,7 +7,7 @@ public static class LegionWeb {
         PlayerSettings.productName="Legion5v5";
         PlayerSettings.WebGL.compressionFormat=WebGLCompressionFormat.Disabled;
         PlayerSettings.WebGL.dataCaching=false;
-        PlayerSettings.WebGL.initialMemorySize=512;
+        PlayerSettings.WebGL.initialMemorySize=256;
         PlayerSettings.WebGL.maximumMemorySize=2048;
         PlayerSettings.WebGL.exceptionSupport=WebGLExceptionSupport.ExplicitlyThrownExceptionsOnly;
         PlayerSettings.SetManagedStrippingLevel(BuildTargetGroup.WebGL,ManagedStrippingLevel.Low);

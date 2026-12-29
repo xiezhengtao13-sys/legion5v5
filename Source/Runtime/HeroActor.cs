@@ -57,9 +57,10 @@ public sealed class HeroActor : MonoBehaviour,IHeroCommands
             skills=s.skills==null ? null : s.skills.Select(d=>d.Copy()).ToArray()
         };
     }
+    NavMeshPath cachedPath;
     bool SetPath(Vector3 requested) {
         NavMeshHit hit;if(!Navigable || !NavMesh.SamplePosition(requested,out hit,2,NavMesh.AllAreas)) return false;
-        var path=new NavMeshPath();
+        var path=cachedPath ?? (cachedPath=new NavMeshPath());
         if(!NavMesh.CalculatePath(Unit.transform.position,hit.position,NavMesh.AllAreas,path) || path.status!=NavMeshPathStatus.PathComplete) return false;
         if(!Agent.SetPath(path)) return false;
         Agent.isStopped=false;return true;

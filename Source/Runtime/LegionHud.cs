@@ -42,6 +42,10 @@ public sealed partial class LegionMatch {
     }
     public bool HudHit(Vector2 p) {
         if(game.progression.ShopOpen)return true;
+#if UNITY_WEBGL
+        if(WebPilot.Touch)return p.y<70 || p.x<320 && p.y<140 || p.x>1018 && p.y<310 ||
+            p.y>580 || p.y>385 && p.x<330 || p.x>915 && p.y>328 || board && new Rect(335,144,640,410).Contains(p);
+#endif
         return new Rect(14,68,300,70).Contains(p) || p.y<=72 && (p.x<310 || p.x>1000 || p.x>437 && p.x<843)
             || p.y>590 && p.x<320 || !game.selection.rig.Overview && p.y>560 && p.x>=331 && p.x<970 || p.y>390 && p.x>982
             || board && new Rect(335,144,640,410).Contains(p);
@@ -70,6 +74,29 @@ public sealed partial class LegionMatch {
         Text(new Rect(550,41,180,22),Enabled ? tiers[difficulty]+"   ·   第 "+game.structures.Waves+" 波" : "自由练习",13,soft);
         if(Enabled && Press(new Rect(1010,14,119,41),"战况  F9",soft))Toggle();
         if(Press(new Rect(1139,14,127,41),"暂停  Esc",soft))game.Pause(true);
+#if UNITY_WEBGL
+        if(WebPilot.Touch){
+            Box(new Rect(340,597,570,114),line);
+            if(Press(new Rect(348,605,132,47),p.Gold+" 金 · 商店",gold))game.progression.SetShop(true);
+            if(Press(new Rect(348,656,132,47),"回城",soft))a.Recall();
+            Bar(new Rect(494,605,196,12),u.health/u.maxHealth,mint);
+            Bar(new Rect(696,605,202,12),s.Mana/Mathf.Max(1,a.MaxMana),blue);
+            Text(new Rect(494,619,196,25),"生命 "+(int)u.health+" / "+(int)u.maxHealth,16,mint);
+            Text(new Rect(696,619,202,25),"资源 "+(int)s.Mana+" / "+(int)a.MaxMana,16,blue);
+            for(int i=0;i<6;i++){
+                Rect cell=new Rect(494+i*57,647,52,54);
+                Box(cell,line);
+                if(i>=p.Inventory.Count)continue;
+                var item=game.progression.Data.FindItem(p.Inventory[i]);
+                game.progression.DrawIcon(cell,item);
+                float cd=p.RemainingItem(item.id);
+                if(cd>0){Fill(cell,new Color(0,0,0,.65f));Text(cell,Mathf.CeilToInt(cd).ToString(),18,Color.white);}
+                if(GUI.Button(cell,"",GUIStyle.none))p.UseItem(item.id);
+            }
+            if(Press(new Rect(838,647,62,54),"跟随",soft))game.selection.rig.SetOverview(false);
+            return;
+        }
+#endif
         Box(new Rect(14,597,306,109),line);
         if(Press(new Rect(24,607,147,37),p.Gold+" 金   商店 B",gold))game.progression.SetShop(true);
         Text(new Rect(172,605,145,39),"补兵 "+playerCS+"   "+playerKills+" / "+a.Deaths,15,soft);

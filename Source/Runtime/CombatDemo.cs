@@ -224,6 +224,7 @@ public sealed class CombatDemo : MonoBehaviour
         RaycastHit hit;
         return Physics.Raycast(demo.view.ScreenPointToRay(screenPoint),out hit,500,1<<26,QueryTriggerInteraction.Collide) ? hit.collider.GetComponent<CombatUnit>() : null;
     }
+    readonly RaycastHit[] lineHits=new RaycastHit[16];
     public bool InRange(CombatUnit source,CombatUnit target)
     {
         Vector3 delta=target.transform.position-source.transform.position; delta.y=0;
@@ -231,7 +232,15 @@ public sealed class CombatDemo : MonoBehaviour
         if(delta.sqrMagnitude>range*range) return false;
         if(structures==null) return !Physics.Linecast(source.transform.position+Vector3.up*1.1f,target.transform.position+Vector3.up*1.1f,~((1<<26)|(1<<27)),QueryTriggerInteraction.Ignore);
         Vector3 from=source.ShotOrigin,to=target.transform.position+Vector3.up*target.aimHeight;
-        foreach(var hit in Physics.RaycastAll(from,(to-from).normalized,(to-from).magnitude,~(1<<27),QueryTriggerInteraction.Ignore)) {
+        var ray=to-from;
+        int count=Physics.RaycastNonAlloc(from,ray.normalized,lineHits,ray.magnitude,~(1<<27),QueryTriggerInteraction.Ignore);
+        var hits=lineHits;
+        if(count==lineHits.Length) {
+            hits=Physics.RaycastAll(from,ray.normalized,ray.magnitude,~(1<<27),QueryTriggerInteraction.Ignore);
+            count=hits.Length;
+        }
+        for(int i=0;i<count;i++) {
+            var hit=hits[i];
             var unit=hit.collider.GetComponentInParent<CombatUnit>();
             if(unit!=source && unit!=target) return false;
         }
@@ -379,9 +388,12 @@ public sealed class CombatDemo : MonoBehaviour
     void Impact(CombatUnit source,CombatUnit target) {
         if(effects!=null) effects.Impact(source.kind==CombatUnit.Kind.Tower ? effects.towerImpact : source.actor!=null ? source.actor.Loadout.impact : null,target);
     }
+    readonly List<Projectile> activeShots=new List<Projectile>();
     void TickProjectiles()
     {
-        foreach(var shot in projectiles.ToArray()) {
+        activeShots.Clear();
+        activeShots.AddRange(projectiles);
+        foreach(var shot in activeShots) {
             if(!projectiles.Contains(shot)) continue;
             bool remove=shot.round!=round || shot.source==null || !World.Contains(shot.source) || shot.target==null || !shot.target.Alive || Time.time>=shot.expires;
             if(!remove) {
@@ -472,11 +484,14 @@ public sealed class CombatDemo : MonoBehaviour
             if(GUI.Button(new Rect(500,260,280,50),"继续游戏（Esc）",button)) Pause(false);
             if(GUI.Button(new Rect(500,322,280,50),"重新开局",button)) ResetRound();
             if(GUI.Button(new Rect(500,384,280,50),"返回选人",button)) selection.OpenMenu();
+            #if !UNITY_WEBGL
             if(GUI.Button(new Rect(500,446,280,50),"退出游戏",button)) Application.Quit();
+#endif
             return;
         }
         if(!Compact && Map!=null) Map.DrawStatus();
         else if(!Compact)DrawLegacyStatus();
+        if(Event.current.type==EventType.Repaint) {
         var matrix=GUI.matrix; GUI.matrix=Matrix4x4.identity;
         if(structures==null || !structures.MatchEnded) {
             foreach(var unit in World.Units) if(structures==null || !selection.rig.Overview || unit.kind==CombatUnit.Kind.Hero) DrawHealth(unit);
@@ -502,6 +517,7 @@ public sealed class CombatDemo : MonoBehaviour
         if(jungle!=null && !Compact) jungle.DrawMarkers();
         if(Sight!=null && !progression.ShopOpen && !structures.MatchEnded)Legion.EyeLabels();
         GUI.matrix=matrix;
+        }
         if(structures!=null) structures.DrawResult();
         if(Compact)Legion.PlayerHud();
         else if(skills!=null && (Map==null || !selection.rig.Overview)) skills.DrawHud();

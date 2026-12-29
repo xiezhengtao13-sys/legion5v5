@@ -2,12 +2,14 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#081318">
 <title>Legion 5v5 · 自由之战人机试玩</title>
 <link rel="icon" href="crest.svg">
-<link rel="stylesheet" href="screen.css">
-<script defer src="play.js"></script>
+<link rel="stylesheet" href="screen.css?v=2">
+<link rel="stylesheet" href="touch.css?v=2">
+<script defer src="play.js?v=2"></script>
+<script defer src="touch.js?v=2"></script>
 </head>
 <body>
 <header>
@@ -17,7 +19,18 @@
 </header>
 <main>
 <section id="stage" aria-label="游戏窗口">
+  <div id="surface">
   <canvas id="game" width="1280" height="720" tabindex="0" aria-label="5v5 对战"></canvas>
+  <div id="pad" hidden>
+    <div id="stick" role="group" aria-label="移动摇杆"><b></b></div>
+    <button id="halt">停</button>
+    <button id="attack">普攻</button>
+    <div id="skills"></div>
+    <div id="aim" hidden><i></i></div>
+    <div id="hint" hidden></div>
+  </div>
+  <button id="exit" aria-label="退出沉浸显示">退出全屏</button>
+  </div>
   <div id="cover">
     <div class="intro">
       <div class="tag">LEGION　 /　 5 V 5</div>
@@ -33,8 +46,9 @@
 </section>
 <section class="bar">
   <div><span class="dot"></span> <strong>5v5 峡谷</strong><span class="fade">　/　66 位英雄　·　三档难度</span></div>
-  <div><button id="help">⌨　操作指南</button><button id="full"><svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 7V2H7M13 2H18V7M18 13V18H13M7 18H2V13"/></svg> 全屏</button></div>
+  <div class="actions"><button id="touch" aria-pressed="false">触控</button><button id="quality">画质</button><button id="help">指南</button><button id="full"><svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 7V2H7M13 2H18V7M18 13V18H13M7 18H2V13"/></svg> 全屏</button></div>
 </section>
+<p id="touchTip" hidden>建议横屏全屏，选择玩家界面。左侧摇杆移动，右侧技能点按施放或拖动瞄准，拖出红圈取消。</p>
 <aside><span>右键　移动 / 攻击</span><span>Q W E　技能</span><span>B　商店</span><span>R　回城</span><span>Esc　暂停</span></aside>
 <footer><strong>版权声明</strong>　非官方重建版，仅供参考与学习使用，不涉及任何商业价值，不用于任何商业用途。<br>相关版权归原权利人所有。如有侵权，请<a href="https://github.com/xiezhengtao13-sys/legion5v5/issues/new" rel="noopener" target="_blank">联系删除</a>，核实后将及时处理。　<a href="OFL.txt">字体许可</a></footer>
 </main>
@@ -42,6 +56,7 @@
   <form method="dialog"><button aria-label="关闭">×</button></form>
   <h3>操作指南</h3>
   <p>选择英雄与分路，点击「开始 5v5 人机对战」。</p>
+  <p>手机推荐横屏。在「玩家」界面开启触控，左手移动，右手普攻或拖动技能。点按技能自动瞄准，向外拖动改变距离和方向，超出红圈松开取消。「＋」用于升级。流畅档可降低渲染负载。</p>
   <dl>
     <dt>移动或攻击 / 停止</dt><dd>鼠标右键 / S</dd>
     <dt>释放技能 / 升级</dt><dd>Q W E / Ctrl + 技能键</dd>

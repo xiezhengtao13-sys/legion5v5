@@ -174,6 +174,7 @@ public sealed partial class LegionMatch {
     }
     public void Toggle() { board=!board; }
     public void Draw() {
+        if(!board && !developer)return;
         var text=new GUIStyle(GUI.skin.label){fontSize=16,alignment=TextAnchor.MiddleLeft};
         var old=GUI.color;
         void Panel(float x,float y,float w,float h) {
