@@ -1,0 +1,204 @@
+using System;
+using System.Linq;
+using System.Collections.Generic;
+using UnityEngine;
+using Kind=CombatUnit.Kind;
+using static LegionMatch;
+
+public sealed partial class LegionMatch {
+    internal int difficulty=1;
+    internal bool developer;
+    internal static readonly string[] tiers={"简单","标准","困难"};
+    internal int Tier(int side)=>side==0 ? 1 : difficulty;
+    internal static float Think(int tier)=>tier==0 ? .44f : tier==2 ? .125f : .19f;
+    internal static float Memory(int tier)=>tier==0 ? 1.5f : tier==2 ? 7 : 4;
+    internal class Scout {
+        internal Vector3 point;
+        internal float seen=-100;
+    }
+    readonly Dictionary<HeroActor,Scout> tracks=new Dictionary<HeroActor,Scout>();
+    internal Scout Last(int side,Vector3 from,float limit) {
+        Scout best=null;
+        foreach(var pair in tracks) {
+            var s=pair.Value;
+            if(pair.Key.Unit.team==side || Time.time-s.seen>Memory(Tier(side)))continue;
+            float d=Dist(s.point,from);
+            if(d<limit){best=s;limit=d;}
+        }
+        return best;
+    }
+    void Observe() {
+        foreach(var a in game.Heroes) {
+            var x=a.Unit;
+            if(!x.Alive || !game.Seen(1-x.team,x))continue;
+            if(!tracks.TryGetValue(a,out var s))tracks.Add(a,s=new Scout());
+            s.point=x.transform.position;s.seen=Time.time;
+        }
+    }
+    // A confirmed concentration on a flank gives the opposite side time to trade.
+    internal bool Trade(int side,int lane,float age) {
+        if(Tier(side)==0 || lane==1 || age<70 || orders[side].defend)return false;
+        int close=0,far=0;
+        foreach(var e in tracks) {
+            if(e.Key.Unit.team==side || Time.time-e.Value.seen>Memory(Tier(side)))continue;
+            float z=e.Value.point.z*(lane==0 ? 1 : -1);
+            if(z>18)close++;else if(z< -18)far++;
+        }
+        if(close>0 || far<2)return false;
+        // A smaller diversion is worthwhile if our wave is already on the flank.
+        return Tier(side)==2 || far>=3 || game.structures.Units.Any(x=>x.Alive && x.team==side &&
+            x.kind==Kind.Minion && x.lane==lane && Mathf.Abs(x.transform.position.z)>25);
+    }
+}
+
+internal sealed partial class LegionBrain {
+    int Tier=>match.Tier(team);
+    internal int setups,ambushes,trades,searches;
+    Vector3 hiding;
+    float until,tryAfter,tradeReady,searchUntil;
+    Vector3 investigate;
+    float planEye,placeAfter;
+    void Restock() {
+        var v=game.Sight;
+        if(v==null || role!=3 && (Tier==0 || role!=4 && (Tier<2 || match.Age<100)))return;
+        int want=role==3 && Tier>0 && match.Age>60 ? 2 : 1;
+        if(v.Bag(actor).count<want && (role>=3 || p.Gold>=400))v.Buy(actor);
+    }
+    Vector3 patrol;
+    float patrolUntil,patrolReady;
+    internal bool CheckWards(CombatUnit enemy,bool urgent,int friends,int enemies) {
+        var v=game.Sight;var b=v.Bag(actor);
+        bool specialist=role==3 || role==4;
+        bool pressing=enemy && (Range(enemy)<7 || enemy.pendingTarget==u || enemies>friends || enemy.health<enemy.maxHealth*.35f);
+        if(pressing || urgent || now-hurtAt<1.4f || hp<.47f || match.orders[team].defend) {
+            patrolUntil=b.claimUntil=0;return false;
+        }
+        if(b.removing!=null) {actor.Stop();state="排眼";return true;}
+        var eye=v.Threat(actor,Tier==0 ? 3.8f : Tier==2 ? 11 : 8);
+        if(eye!=null && !v.Assigned(actor,eye.point) && SafeLanding(eye.point)) {
+            if(b.pursuit!=eye || b.claimUntil<=now)b.approaches++;
+            b.pursuit=eye;
+            b.claim=eye.point;b.claimUntil=now+.85f;patrolUntil=0;
+            if(Tier>0 && now>=b.ready && Dist(pos,eye.point)<TeamVision.ScanRange && !v.Scanning(team,eye.point))v.Sweep(actor);
+            if(Dist(pos,eye.point)>1.8f)Walk(eye.point,"接近敌眼");
+            else {state="排眼";actor.Stop();}
+            return true;
+        }
+        if(Tier==0 || enemy || now<b.ready)return false;
+        var lead=v.Lead(team,pos,Tier==2 ? 17 : 11);
+        if(lead!=null && !v.Assigned(actor,lead.point) && SafeLanding(lead.point) && !v.Scanning(team,lead.point)) {
+            patrol=lead.point;patrolUntil=now+1.25f;
+        }
+        if(now>=patrolUntil && now>=patrolReady && (specialist || Tier==2 || role==1 && p.Level>=4) && now>=rotateUntil && (camp==null || camp.target!=u)) {
+            patrolReady=now+1;
+            float best=role==3 && p.Level<4 ? 4 : Tier==2 ? 10 : 8;
+            foreach(var q in v.sites) {
+                float d=Dist(pos,q);
+                if(d>10 || v.Brush(q)==0 || v.Scanning(team,q) || v.Assigned(actor,q) || !SafeLanding(q))continue;
+                bool contested=match.Last(team,q,18)!=null || v.NearWard(team,q,12);
+                if(!contested && Dist(q,match.home[team])<58)continue;
+                float cost=d-(contested ? 2 : 0)-(Mathf.Abs(q.x-3)<14 ? 1.5f : 0);
+                if(cost>=best)continue;
+                best=cost;patrol=q;patrolUntil=now+3;
+            }
+        }
+        if(now>=patrolUntil || v.Assigned(actor,patrol))return false;
+        b.claim=patrol;b.claimUntil=now+.7f;
+        if(Dist(pos,patrol)>3.5f || !TeamVision.ClearWall(pos,patrol)) {Walk(patrol,"巡查眼位");return true;}
+        patrolUntil=0;patrolReady=now+12;
+        if(!v.Scanning(team,patrol) && v.Sweep(actor)) {
+            b.checks++;state="扫描眼位";actor.Stop();return true;
+        }
+        return false;
+    }
+    bool VisionPlay(CombatUnit enemy,bool urgent,int friends,int enemies) {
+        var v=game.Sight;
+        if(v==null || match.Age<12 || hp<.43f || match.orders[team].defend)return false;
+        var b=v.Bag(actor);
+        var last=match.Last(team,pos,9);
+        bool risk=last!=null && now-last.seen>.12f;
+        if(now>=planEye) {
+            planEye=now+(Tier==2 ? .45f : 1);
+            bool brush=v.Brush(pos)>0;
+            var pit=match.orders[team].pit;
+            bool river=pit!=null && Dist(pos,pit.center)<12;
+            if(Tier>0 && b.ready<=now && !v.Scanning(team,pos) && (risk && (brush || v.Lead(team,pos,6)!=null || role<3) || role>=3 && river || Tier==2 && brush && enemy && friends>0))
+                v.Sweep(actor);
+            if(b.count>0 && now>=placeAfter && !v.NearWard(team,pos,5)) {
+                float best=float.NegativeInfinity;Vector3 spot=pos;
+                foreach(var q in v.sites) {
+                    float d=Dist(q,pos);
+                    if(d>EyeData.Reach || v.NearWard(team,q,8) || !v.Site(actor,q,out var hit))continue;
+                    // Keep a charge for river crossings unless we observed pressure closer to home.
+                    if(Tier>0 && !river && !risk && Dist(q,match.home[team])<57 && match.Last(team,q,19)==null)continue;
+                    float score=-d*.55f+(v.Brush(hit)>0 ? 3 : 0)+(v.Lit(team,hit) ? 0 : 3)+(Mathf.Abs(q.x-3)<16 ? 3 : 0);
+                    if(risk)score-=Dist(last.point,hit)*.5f;
+                    if(river)score-=Dist(pit.center,hit)*.8f;
+                    if(score>best){spot=hit;best=score;}
+                }
+                if(best>float.NegativeInfinity && v.Place(actor,spot,true))placeAfter=now+(Tier==2 ? 15 : 30);
+            }
+        }
+        return CheckWards(enemy,urgent,friends,enemies);
+    }
+    internal bool BushPlay(CombatUnit enemy,int friends,int enemies) {
+        if(Tier==0 || game.Sight==null || hp<.5f || now<tryAfter)return false;
+        var vision=game.Sight;
+        bool inside=vision.Brush(pos)!=0;
+        if(vision.Revealed(u) || vision.Threat(actor,5)!=null || vision.Lead(team,pos,5)!=null || enemies>friends+1) {
+            until=0;tryAfter=now+3;return false;
+        }
+        if(enemy) {
+            if(!game.Seen(team,enemy) || !game.CanDamage(u,enemy))return false;
+            bool backup=friends>0 && (Tier==2 || game.Heroes.Any(x=>x!=actor && x.Unit.team==team && x.AttackTarget==enemy));
+            float engage=Mathf.Max(5,u.range+.5f);
+            if(!inside && until>now && !backup && Range(enemy)>engage+1 && Dist(pos,hiding)<4 && SafeLanding(hiding)) {
+                Walk(hiding,"入草");return true;
+            }
+            // Preserve an unbroken approach. Release a held attack only with a real target.
+            if(inside && until<=now && until==0 && !actor.AttackTarget && Range(enemy)>engage && !backup && role!=1) {
+                hiding=pos;setups++;until=now+2.2f;
+            }
+            if(inside && until>now) {
+                if(!backup && Range(enemy)>engage && now<until-.4f) {state="伏击";actor.Stop();return true;}
+                until=0;tryAfter=now+8;ambushes++;Fight(enemy,"突袭");return true;
+            }
+            until=0;tryAfter=now+.8f;return false;
+        }
+        if(until<=now) {
+            if(until>0) {until=0;tryAfter=now+24;return false;}
+            if(role!=3 && role!=4 && role!=0)return false;
+            var last=match.Last(team,pos,23);
+            if(last==null && role==3 && p.Level<4 && !inside)return false;
+            if(last==null && role!=3 && (match.Age<55 || role!=4))return false;
+            float best=last==null ? 10 : 19;
+            bool found=false;
+            foreach(var q in game.Sight.hides) {
+                float d=Dist(pos,q);
+                if(d>13 || vision.Lead(team,q,5)!=null || !SafeLanding(q))continue;
+                if(last!=null)d+=Dist(last.point,q)*.45f;
+                // Prefer an approach near a visible wave over an isolated patch.
+                if(game.structures.Units.Any(x=>x.Alive && x.team!=team && x.kind==Kind.Minion && game.Seen(team,x) && Dist(q,x.transform.position)<10))d-=3;
+                if(game.Heroes.Any(x=>x!=actor && x.Unit.team==team && x.Unit.Alive && vision.Brush(x.transform.position)==vision.Brush(q)))d+=5;
+                if(Tier==2 && game.Sight.NearWard(team,q,8))d-=2;
+                if(d>=best)continue;
+                best=d;hiding=q;found=true;
+            }
+            if(!found) {tryAfter=now+2;return false;}
+            setups++;until=now+Dist(pos,hiding)/Mathf.Max(2,actor.BaseSpeed)+(Tier==2 ? 5 : 3.6f);
+        }
+        if(!inside || vision.Brush(pos)!=vision.Brush(hiding))Walk(hiding,"入草");
+        else {actor.Stop();state="伏击";}
+        return true;
+    }
+    bool Search() {
+        if(Tier==0 || hp<.55f || game.Sight==null || role<3)return false;
+        var last=match.Last(team,pos,16);
+        if(last!=null && now-last.seen<.65f && now>searchUntil && !game.Sight.Lit(team,last.point)) {
+            searches++;searchUntil=now+1.8f;investigate=last.point;
+        }
+        if(now>=searchUntil || Dist(pos,investigate)<1.6f)return false;
+        if(!SafeLanding(investigate))return false;
+        Walk(investigate,"侦查");return true;
+    }
+}

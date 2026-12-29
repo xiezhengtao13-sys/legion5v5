@@ -1,0 +1,214 @@
+using System;
+using System.Linq;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.AI;
+using Kind=CombatUnit.Kind;
+
+public sealed partial class LegionMatch {
+    [Serializable] internal class Cast { public string guard;public int slot;public float distance,wait;public string[] roles; }
+    [Serializable] internal class Profile {
+        public string id,source;public float danger,hp,mana,scan;public int[] levels,locks;public Cast[] casts;public string[] plan;
+    }
+    [Serializable] class Profiles { public Profile[] rows; }
+    static readonly string[] roles={"上路","中路","下路","辅助","打野","练习"};
+    // Curated position pools. The selected player always takes precedence.
+    internal int lineup;
+    static readonly string[] special={"448","506","509","502","510"};
+    static readonly string[][] pools={
+        new[]{"211","203","210","301","410","414","416","421","424","433","444","468","480","508"},new[]{"202","305","205","215","412","418","419","423","429","437","459","483","501","504"},
+        new[]{"214","208","420","430","304","411","422","426","449","507","500","217"},new[]{"209","415","417","302","438","443","445","450","486","487"},
+        new[]{"206","413","212","425","427","434","463","466","469","484","485"}
+    };
+    internal readonly List<LegionBrain> bots=new List<LegionBrain>();
+    internal readonly CombatDemo game;
+    internal readonly Vector3[] home=new Vector3[2];
+    readonly Dictionary<string,Profile> profiles;
+    internal int position;
+    internal int[] kills=new int[2];
+    internal int playerCS,playerKills;
+    bool board;
+    public bool Enabled=>position<5;
+    public string Role=>roles[game.RoundActive && position<3 ? occupied : position];
+    internal float Age=>Time.time-game.structures.StartedAt;
+    internal static float Dist(Vector3 a,Vector3 b) { a.y=b.y=0;return Vector3.Distance(a,b); }
+    public LegionMatch(CombatDemo game,bool practice) {
+        this.game=game;position=practice ? 5 : 1;
+        profiles=JsonUtility.FromJson<Profiles>(LegionProfiles.Data).rows.ToDictionary(x=>x.id);
+    }
+    public void Menu(GUIStyle style) {
+        GUI.Label(new Rect(604,69,89,35),"我的位置",new GUIStyle(GUI.skin.label){fontSize=17});
+        if(GUI.Button(new Rect(446,65,127,38),"轮换阵容  "+(lineup+1),style))lineup=(lineup+1)%9;
+        Options();
+        position=GUI.Toolbar(new Rect(692,65,398,38),position,roles,style);
+        Fill(new Rect(693+position*66.33f,100,64,3),mint);
+    }
+    public void Begin() {
+        game.World.Died+=Death;
+        pendingLane=occupied=position;observeAt=0;swapAfter=0;
+        foreach(var plan in orders) {plan.next=plan.riverUntil=0;plan.river=null;plan.pit=null;plan.group=plan.defend=false;}
+        var used=new HashSet<string>{game.Player.actor.Loadout.heroId};
+        for(int team=0;team<2;team++) {
+            home[team]=game.structures.Units.First(x=>x.team==team && x.kind==Kind.Fountain).transform.position;
+            var axis=(game.structures.lanes.First(x=>x.team==team && x.lane==1).spawn-home[team]).normalized;
+            // Leave room for allies leaving the fountain without pushing the player past shop range.
+            if(team==0 && NavMesh.SamplePosition(home[0]+Vector3.Cross(axis,Vector3.up)*2,out var pad,2,NavMesh.AllAreas)
+                && Dist(pad.position,home[0])<game.structures.rules.fountainRadius-1 && game.Player.actor.Agent.Warp(pad.position))
+                game.Player.spawn=pad.position;
+            for(int role=0;role<5;role++) {
+                if(team==0 && role==position) continue;
+                var list=pools[role];
+                var candidates=Enumerable.Range(0,list.Length).Select(i=>list[(2*lineup+team+i)%list.Length]);
+                if(lineup==7 && team==1 || lineup==8 && team==0)candidates=new[]{special[role]}.Concat(candidates);
+                var id=candidates.First(h=>!used.Contains(h) && profiles.ContainsKey(h) && game.selection.loadouts.Any(s=>s.heroId==h));
+                used.Add(id);
+                var look=game.selection.loadouts.First(s=>s.heroId==id);
+                var p=home[team]+axis*(2+role%2)+Vector3.Cross(axis,Vector3.up)*(role-2)*1.25f;
+                if(!NavMesh.SamplePosition(p,out var hit,6,NavMesh.AllAreas)) throw new Exception("No walkable fountain "+team);
+                var actor=game.SpawnHero(look,team,hit.position,look.heroName);
+                bots.Add(new LegionBrain(this,actor,profiles[id],role,roles[role]));
+            }
+        }
+    }
+    public void Clear() {
+        game.World.Died-=Death;tracks.Clear();bots.Clear();board=false;playerCS=playerKills=kills[0]=kills[1]=0;
+    }
+    void Death(CombatUnit victim,CombatUnit source) {
+        if(!source || source.team==victim.team || source.team>1 || victim.IsProjection) return;
+        if(victim.actor) kills[source.team]++;
+        if(source==game.Player) {
+            if(victim.actor) playerKills++;
+            if(victim.kind==Kind.Minion) playerCS++;
+        }
+        foreach(var b in bots) if(source==b.actor.Unit) b.Scored(victim);
+    }
+    // Both teams see the same public tower/creep state. Re-evaluate periodically
+    // instead of sending nine agents to independently scan the map every frame.
+    internal class Orders { public float next;public int lane;public CombatUnit target,river;public BattleJungle.Camp pit;public float riverUntil;public Vector3 point;public bool group,defend; }
+    internal readonly Orders[] orders={new Orders(),new Orders()};
+    int pendingLane,occupied;
+    float observeAt,swapAfter;
+    // Wait for sustained presence near a lane. A short gank should not swap jobs.
+    void BalanceLanes() {
+        if(!game.Player.Alive || Dist(game.Player.transform.position,home[0])<19 || Time.time<swapAfter) {observeAt=Time.time;return;}
+        Vector3 here=game.Player.transform.position;
+        int nearest=-1;float best=11;
+        foreach(var route in game.structures.lanes) {
+            Vector3 from=route.spawn;
+            foreach(var to in route.waypoints) {
+                var line=to-from;
+                var q=from+line*Mathf.Clamp01(Vector3.Dot(here-from,line)/Mathf.Max(.01f,line.sqrMagnitude));
+                float d=Dist(here,q);
+                if(d<best) {nearest=route.lane;best=d;}
+                from=to;
+            }
+        }
+        if(nearest<0 || nearest==occupied || pendingLane!=nearest) {pendingLane=nearest;observeAt=Time.time;return;}
+        if(Time.time-observeAt<12)return;
+        var cover=bots.Find(x=>x.actor.Unit.team==0 && x.role<3 && x.lane==nearest);
+        if(cover==null)return;
+        cover.Reassign(occupied);occupied=nearest;swapAfter=Time.time+35;
+    }
+    internal void Plan(int team,float age) {
+        var plan=orders[team];if(Time.time<plan.next)return;
+        plan.next=Time.time+1;plan.group=plan.defend=false;plan.target=null;
+        var previous=plan.pit;plan.river=null;plan.pit=null;
+        if(team==0 && position<3 && Age<300)BalanceLanes();
+        if(age<100)return;
+        var s=game.structures;
+        var baseUnit=s.Units.First(x=>x.kind==Kind.Crystal && x.team==team);
+        var threat=s.Units.Where(x=>x.kind==Kind.Minion && x.Alive && x.team!=team && game.Seen(team,x) && Dist(x.transform.position,baseUnit.transform.position)<19)
+            .OrderBy(x=>Dist(x.transform.position,baseUnit.transform.position)).FirstOrDefault();
+        bool open=s.Units.Any(x=>x.team!=team && x.kind==Kind.Barracks && !x.Alive);
+        if(threat && !open) {
+            plan.defend=true;plan.point=threat.transform.position;plan.lane=threat.lane;return;
+        }
+        // Only divert from intact lanes when the river is safe and reinforcements exist.
+        if(!open && age>=300 && game.jungle!=null) {
+            foreach(var pit in game.jungle.Camps) {
+                var id=pit.members[0].data.monster;
+                if(id!="47012" && id!="47013" || game.Sight.Expected(team,pit)>Time.time)continue;
+                var q=pit.center;bool major=id=="47012";
+                var monster=pit.members[0].unit;
+                if(!monster || !game.Seen(team,monster))monster=null;
+                if(monster && (!monster.Alive || monster.neutralReturning))continue;
+                int allies=0,foes=0;
+                bool holding=previous==pit && Time.time<plan.riverUntil;
+                if(previous!=null && previous!=pit && Time.time<plan.riverUntil)continue;
+                foreach(var a in game.Heroes) {
+                    if(!a.Unit.Alive)continue;
+                    float d=Dist(a.transform.position,q);
+                    if(a.Unit.team!=team) { if(game.Seen(team,a.Unit) && d<19)foes++;continue; }
+                    if(d<(holding ? 48 : 45) && a.Progression.Level>=(major ? 7 : 4) &&
+                        a.Unit.health>a.Unit.maxHealth*(holding ? .33f : .55f) &&
+                        (a.Unit.player ? d<12 : bots.Any(b=>b.actor==a && (b.role==1 || b.role>=3 || b.role==2))))allies++;
+                }
+                var j=bots.Find(b=>b.role==4 && b.actor.Unit.team==team);
+                if(j==null || !j.actor.Unit.Alive || j.actor.Unit.health<j.actor.Unit.maxHealth*.38f || Dist(j.actor.transform.position,q)>43 || foes!=0 || allies<(major ? 3 : 2))continue;
+                plan.pit=pit;plan.river=monster;if(!holding)plan.riverUntil=Time.time+23;return;
+            }
+        }
+        int best=99;
+        foreach(int lane in new[]{1,0,2}) {
+            int count=s.Units.Count(x=>x.kind==Kind.Tower && x.team!=team && x.lane==lane && x.Alive);
+            if(count<best) {best=count;plan.lane=lane;}
+        }
+        if(!open && best>0 && (Age<360 || (Age-360)%150>70))return;
+        plan.group=true;plan.river=null;
+        // The barracks opens a short window. Focus one gate tower at a time,
+        // then the exposed crystal, even if another barracks is closer.
+        var target=open ? s.Units.Where(x=>x.team!=team && x.Alive && !s.IsProtected(x) &&
+                (x.kind==Kind.Crystal || x.kind==Kind.Tower && x.tier==4)).OrderBy(x=>x.health).FirstOrDefault()
+            : s.Objective(team,plan.lane,home[team]);
+        plan.target=target;
+        if(!target) {plan.group=false;return;}
+        var lead=s.Units.Where(x=>x.Alive && x.kind==Kind.Minion && x.team==team && x.lane==plan.lane)
+            .OrderBy(x=>Dist(x.transform.position,target.transform.position)).FirstOrDefault();
+        plan.point=target.transform.position;
+        if(!open && lead && target.kind==Kind.Tower && Dist(lead.transform.position,target.transform.position)>12)
+            plan.point=Vector3.MoveTowards(target.transform.position,lead.transform.position,13);
+    }
+    public void Tick() {
+        if(!Enabled || bots.Count==0)return;
+        Observe();Plan(0,Age);Plan(1,Age);foreach(var b in bots)b.Tick();
+    }
+    public void Toggle() { board=!board; }
+    public void Draw() {
+        var text=new GUIStyle(GUI.skin.label){fontSize=16,alignment=TextAnchor.MiddleLeft};
+        var old=GUI.color;
+        void Panel(float x,float y,float w,float h) {
+            GUI.color=new Color(.023f,.064f,.094f,.96f);GUI.DrawTexture(new Rect(x,y,w,h),Texture2D.whiteTexture);GUI.color=old;
+        }
+        if(developer) {
+        Panel(14,421,300,137);
+        Panel(990,290,275,96);
+        GUI.Label(new Rect(1002,299,256,80),"开发者  ·  视野调试   "+Spot()+"\n草区 "+game.Sight.Brush(game.Player.transform.position)+" / "+game.Sight.Patches+"    导航点 "+game.Sight.hides.Count+"\n伏击 "+bots.Sum(b=>b.ambushes)+"   侦查 "+bots.Sum(b=>b.searches)+"   换线推进 "+bots.Sum(b=>b.trades),new GUIStyle(text){fontSize=14});
+        GUI.Label(new Rect(28,429,270,29),"5v5  ·  "+Role+"       击杀   "+kills[0]+"   /   "+kills[1],text);
+        GUI.Label(new Rect(28,460,274,29),"补兵  "+playerCS+"     队友存活  "+bots.Count(b=>b.actor.Unit.team==0 && b.actor.Unit.Alive)+" / 4",text);
+        var sight=game.Sight;
+        GUI.Label(new Rect(28,494,277,29),"AI 接近 "+bots.Sum(x=>sight.Bag(x.actor).approaches)+"   读条 "+bots.Sum(x=>sight.Bag(x.actor).begins)+"   打断 "+bots.Sum(x=>sight.Bag(x.actor).interrupts),new GUIStyle(text){fontSize=14});
+        GUI.Label(new Rect(28,522,280,28),"F10 玩家界面   ·   "+tiers[difficulty]+"   可见 "+game.Sight.visibleEnemies+"/5",text);
+        }
+        if(!board)return;
+        Panel(335,144,640,410);
+        for(int t=0;t<2;t++) {
+            int y=149+t*200;
+            GUI.color=t==0 ? new Color(.45f,.87f,1) : new Color(1,.65f,.54f);
+            GUI.Label(new Rect(352,y,600,30),(t==0 ? "我方" : "敌方")+"       英雄                   等级       击杀 / 死亡       补兵       装备      当前行动",text);
+            GUI.color=old;
+            for(int r=0;r<5;r++) {
+                var b=bots.Find(x=>x.role==r && x.actor.Unit.team==t);
+                var a=b==null ? game.Player.actor : b.actor;
+                var p=a.Progression;
+                int row=y+30+r*32;
+                void Col(int x,string v) { GUI.Label(new Rect(x,row,132,28),v,text); }
+                if(b==null) GUI.color=new Color(1,.85f,.45f);
+                Col(352,r>=3 ? roles[r] : roles[b==null ? occupied : b.lane]);Col(423,a.Loadout.heroName);Col(548,p.Level.ToString());
+                Col(615,(b==null ? playerKills : b.kills)+" / "+a.Deaths);
+                Col(725,(b==null ? playerCS : b.cs).ToString());Col(808,p.Inventory.Count+" 件");
+                Col(877,!developer && t==1 && !game.Seen(0,a.Unit) ? "视野外" : !a.Unit.Alive ? "复活 "+Mathf.CeilToInt(a.Unit.respawnAt-Time.time) : b==null ? "玩家" : b.state);
+                GUI.color=old;
+            }
+        }
+    }
+}

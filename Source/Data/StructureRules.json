@@ -1,0 +1,23 @@
+{
+  "towerHealth": 510,
+  "towerDamage": 65,
+  "towerInterval": 1.8,
+  "towerRange": 8,
+  "crystalHealth": 1530,
+  "barracksHealth": 408,
+  "fountainRadius": 7,
+  "fountainHeal": 150,
+  "fountainDamage": 400,
+  "fountainInterval": 0.5,
+  "waveFirst": 6,
+  "waveInterval": 18,
+  "waveSize": 3,
+  "minionCapPerLane": 9,
+  "minionHealth": 153,
+  "minionDamage": 20,
+  "minionRange": 2,
+  "minionInterval": 1.5,
+  "minionSpeed": 4,
+  "minionLifetime": 180,
+  "barracksRespawn": 30
+}

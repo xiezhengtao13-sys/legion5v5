@@ -1,0 +1,557 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using UnityEngine;
+using UnityEngine.AI;
+using UnityEngine.Rendering;
+
+public sealed class CombatDemo : MonoBehaviour
+{
+    [Serializable] public class Rules {
+        public float playerHealth=555,playerDamage=51,attackRange=7,projectileSpeed=10;
+        public float attackInterval=1.2f,windup=.4f,playerRespawn=5;
+        public float enemyHealth=153,enemyDamage=35,enemyInterval=1.8f,enemyRespawn=3;
+    }
+    public MapWalkDemo demo;
+    public MapLoadoutSelection selection;
+    public TextAsset rulesAsset;
+    public GameObject enemyPrefab,allyPrefab;
+    public Vector3[] enemySpawns;
+    public Vector3 allySpawn;
+    public Rules rules;
+    public BattleStructures structures;
+    public BattleProgression progression;
+    public BattleJungle jungle;
+    public DemoEffects effects;
+    public HeroSkills skills;
+    public CombatWorld World { get; private set; } = new CombatWorld();
+    public List<HeroActor> Heroes { get; private set; } = new List<HeroActor>();
+    public CompanionPractice companion;
+    public TeamVision Sight {get;private set;}
+    public bool Seen(int team,CombatUnit target)=>target && (Sight==null ? !target.Invisible : Sight.Visible(team,target));
+    public bool Compact=>Legion!=null && !Legion.developer;
+    public LegionMatch Legion {get;private set;}
+    public CombatUnit Player { get; private set; }
+    public List<CombatUnit> Enemies { get; private set; } = new List<CombatUnit>();
+    public CombatUnit Ally { get; private set; }
+    public bool RoundActive { get; private set; }
+    public int HitsDelivered { get; private set; }
+    public int Kills { get; private set; }
+    public int PlayerDeaths { get; private set; }
+    public int Revivals { get; private set; }
+    public int ProjectileCount { get { return projectiles.Count; } }
+    // Read-only last-hit forecast. Never roll crit or run contact callbacks here.
+    internal float IncomingBasic(CombatUnit target,int team,float seconds) {
+        float damage=0;
+        foreach(var shot in projectiles) {
+            if(shot.target!=target || !shot.source || shot.source.team!=team || shot.skillRound)continue;
+            if(Vector3.Distance(shot.position,target.transform.position+Vector3.up*target.aimHeight)<=seconds*shot.speed)
+                damage+=ResolveDamage(shot.source,target,shot.damage,0,null,true);
+        }
+        foreach(var x in structures.Units) {
+            if(!x || x.pendingTarget!=target || !x.Alive || x.team!=team)continue;
+            float travel=x.shotSpeed>0 ? Vector3.Distance(x.transform.position,target.transform.position)/x.shotSpeed : 0;
+            if(x.strikeAt+travel<=Time.time+seconds)damage+=ResolveDamage(x,target,x.damage,0,null,true);
+        }
+        return damage;
+    }
+    public int ProjectilesFrom(CombatUnit unit) { return projectiles.Count(s=>s.source==unit); }
+    public CombatUnit AttackTarget { get { return Player!=null && Player.actor!=null ? Player.actor.AttackTarget : null; } }
+    public string Status { get; private set; }
+    GameObject arena;
+    Material lineMaterial;
+    int round;
+    bool automated;
+    public BattleMap Map { get; private set; }
+    public bool Paused { get; private set; }
+    float savedTimeScale;
+    public void Pause(bool value) {
+        if(value==Paused || value && (!RoundActive || selection.MenuOpen || structures!=null && structures.MatchEnded)) return;
+        if(value) { savedTimeScale=Time.timeScale;Time.timeScale=0;if(skills!=null) skills.CancelAim(); }
+        else Time.timeScale=savedTimeScale;
+        Paused=value;
+    }
+    class Projectile { public CombatUnit source,target; public Vector3 position; public float damage,expires,speed,updatedAt; public bool followup,skillRound,rollAtImpact,critical; public DemoEffects.Spec impact; public int round,cast; public LineRenderer line; public GameObject effect; }
+    class Number { public Vector3 position; public float amount,expires; public CombatUnit target;public int cue,frame,hits; }
+    internal bool HasGearCue(CombatUnit target,int id) {
+        foreach(var n in numbers) if(n.target==target && n.cue==id && n.expires>Time.time) return true;
+        return false;
+    }
+    internal void ShowGearCue(CombatUnit target,int id) {
+        if(HasGearCue(target,id)) return;
+        int lane=0;
+        foreach(var n in numbers) if(n.cue!=0 && n.target==target && n.expires>Time.time) lane++;
+        numbers.Add(new Number {target=target,cue=id,position=target.transform.position+Vector3.up*(3.4f+lane*.75f),expires=Time.time+.8f});
+    }
+    readonly List<Projectile> projectiles=new List<Projectile>();
+    readonly List<Number> numbers=new List<Number>();
+
+    void Awake()
+    {
+        if(!Application.isPlaying) return;
+        rules=JsonUtility.FromJson<Rules>(rulesAsset.text);
+        if(rules.playerHealth<=0 || rules.playerDamage<=0 || rules.attackRange<=0 || rules.projectileSpeed<=0 || rules.windup<=0 || rules.attackInterval<rules.windup)
+            throw new Exception("Invalid practice combat rules");
+        var args=Environment.GetCommandLineArgs();
+        automated=Array.IndexOf(args,"-combatSmoke")>=0 || Array.IndexOf(args,"-combatUiCapture")>=0 ||
+            Array.IndexOf(args,"-structuresSmoke")>=0 || Array.IndexOf(args,"-structuresUiCapture")>=0 || Array.IndexOf(args,"-expansionSmoke")>=0 || Array.IndexOf(args,"-expansionUiCapture")>=0 || Array.IndexOf(args,"-skillsSmoke")>=0 || Array.IndexOf(args,"-skillsUiCapture")>=0 || Array.IndexOf(args,"-frameworkSmoke")>=0 || Array.IndexOf(args,"-polishSmoke")>=0 || Array.IndexOf(args,"-frameworkUiCapture")>=0 || Array.IndexOf(args,"-polishUiCapture")>=0 || Array.IndexOf(args,"-heroesSmoke")>=0 || Array.IndexOf(args,"-heroesUiCapture")>=0 || Array.IndexOf(args,"-progressionSmoke")>=0 || Array.IndexOf(args,"-progressionUiCapture")>=0;
+        automated|=args.Contains("-mechanicsSmoke") || args.Contains("-mechanicsUiCapture") || args.Contains("-rosterSmoke") || args.Contains("-rosterUiCapture") || args.Contains("-waveSmoke") || args.Contains("-waveUiCapture");
+        if(gameObject.scene.name=="Legion5v5" && !automated) {
+            bool test=args.Any(x=>x=="-legionSight" || x=="-legionFive" || x=="-legionPool" || x=="-legionSmoke" || x=="-legionMatch" || x=="-legionUiCapture");
+            Legion=new LegionMatch(this,args.Contains("-practice"));
+            if(test) { automated=true;gameObject.AddComponent<LegionSmoke>().game=this; }
+        }
+        lineMaterial=new Material(Shader.Find("PC Demo/Transparent Effect"));
+    }
+
+    public void BeginRound()
+    {
+        EndRound(); round++; arena=new GameObject("PracticeArena");
+        RoundActive=true; HitsDelivered=Kills=PlayerDeaths=Revivals=0;
+        if(progression!=null) progression.PrepareRound();
+        if(structures!=null && structures.waveAsset!=null && progression.Enabled && !Application.isBatchMode && Map==null) {
+            Map=new BattleMap(this); Map.Capture();
+        }
+        demo.externalControl=true; demo.agent.updateRotation=true;
+        Player=demo.pawn.GetComponent<CombatUnit>() ?? demo.pawn.gameObject.AddComponent<CombatUnit>();
+        var loadout=selection.Selected;bool expanded=loadout.health>0;
+        Player.Initialize(this,true,0,string.IsNullOrEmpty(loadout.heroName) ? "潘多拉" : loadout.heroName,selection.PlayerVisual,demo.spawn,
+            expanded ? loadout.health : rules.playerHealth,expanded ? loadout.damage : rules.playerDamage,expanded ? loadout.range : rules.attackRange,rules.attackInterval);
+        Player.shotSpeed=expanded ? loadout.projectileSpeed : rules.projectileSpeed;
+        if(!demo.agent.Warp(demo.spawn)) throw new Exception("Practice player spawn is outside navigation");
+        demo.Stop();
+        Player.ring=CreateRing("PlayerRing",.75f,arena.transform);
+        var actor=Player.GetComponent<HeroActor>() ?? Player.gameObject.AddComponent<HeroActor>();
+        actor.Initialize(this,Player,demo.agent,loadout,skills);Heroes.Add(actor);
+        if(structures!=null) { structures.BeginRound(arena.transform);if(progression!=null) progression.BeginRound();if(jungle!=null) jungle.BeginRound(arena.transform);Status="跟随小兵推进；先推防御塔和兵营，再摧毁主水晶。";if(Legion!=null && Legion.Enabled) { Legion.Begin();Sight=new TeamVision(this);if(effects)effects.sight=Sight;Status="5v5 人机 · 你的位置为"+Legion.Role+"\n按 F9 查看双方英雄战况"; } }
+        else {
+            for(int i=0;i<enemySpawns.Length;i++) Enemies.Add(CreateUnit(enemyPrefab,enemySpawns[i],1,"练习敌人 "+(i+1),true));
+            Ally=CreateUnit(allyPrefab,allySpawn,0,"友方练习目标",false);
+            Status="右键敌人：追近并持续普攻；右键地面或 S：取消攻击。";
+        }
+    }
+
+    CombatUnit CreateUnit(GameObject prefab,Vector3 position,int team,string label,bool retaliates)
+    {
+        var root=new GameObject(label); root.transform.SetParent(arena.transform,false);
+        var model=Instantiate(prefab,root.transform,false); var unit=root.AddComponent<CombatUnit>();
+        unit.Initialize(this,false,team,label,model,position,rules.enemyHealth,rules.enemyDamage,rules.attackRange,rules.enemyInterval);
+        unit.retaliates=retaliates; unit.ring=CreateRing(label+"Ring",.75f,arena.transform); return unit;
+    }
+    public CombatUnit AddPracticeHero(GameObject prefab,Vector3 position,string label) {
+        var unit=CreateUnit(prefab,position,1,label,true);unit.maxHealth=unit.health=1500;unit.damage=20;
+        var agent=unit.gameObject.AddComponent<NavMeshAgent>();agent.radius=.45f;agent.height=1.8f;agent.speed=4;agent.acceleration=20;
+        agent.Warp(position);agent.isStopped=true;Enemies.Add(unit);return unit;
+    }
+
+    public void EndRound()
+    {
+        Pause(false);
+        RoundActive=false; round++;Legion?.Clear();Sight?.Dispose();Sight=null;if(effects)effects.sight=null;
+        foreach(var actor in Heroes.ToArray()) if(actor!=null) actor.Shutdown();Heroes.Clear();
+        if(companion!=null) companion.Clear();
+        if(structures!=null) structures.EndRound();
+        if(jungle!=null) jungle.EndRound();if(progression!=null) progression.EndRound();
+        if(Player!=null) { Player.pendingTarget=null; if(Player.targetCollider!=null) Player.targetCollider.enabled=false; Player.ring=null; }
+        ClearProjectiles(); if(effects!=null) effects.Clear(); numbers.Clear(); Enemies.Clear(); Ally=null;
+        Retire(arena); arena=null;World.Clear();demo.externalControl=false;
+    }
+    public void ResetRound() { if(!selection.MenuOpen) { demo.Stop(); BeginRound(); selection.rig.SetOverview(false); } }
+    static void Retire(GameObject root) { if(root!=null) { root.SetActive(false); UnityEngine.Object.Destroy(root); } }
+
+    public bool Attack(CombatUnit target) {
+        bool accepted=Player!=null && Player.actor!=null && Player.actor.Attack(target);
+        Status=accepted ? "正在攻击 "+target.label : "目标不可攻击或受建筑保护。";return accepted;
+    }
+    public void CancelAttack(bool stopMovement=true) {
+        if(Player!=null && Player.actor!=null) Player.actor.Stop(stopMovement);
+        Status="已停止移动和攻击。";
+    }
+    public bool Move(Vector3 position) {
+        bool accepted=Player!=null && Player.actor!=null && Player.actor.MoveTo(position);
+        Status=accepted ? "正在移动。" : "点击位置不可达或当前状态不能移动。";return accepted;
+    }
+    public HeroActor SpawnHero(MapLoadoutSelection.Loadout loadout,int team,Vector3 position,string label) {
+        if(!RoundActive || loadout==null || loadout.prefab==null || team<0 || team>1) throw new ArgumentException("Invalid hero spawn");
+        NavMeshHit hit;if(!NavMesh.SamplePosition(position,out hit,2,NavMesh.AllAreas)) throw new ArgumentException("Hero spawn is outside navigation");
+        var unit=CreateUnit(loadout.prefab,hit.position,team,label,false);
+        unit.maxHealth=unit.health=loadout.health;unit.damage=loadout.damage;unit.range=loadout.range;unit.interval=rules.attackInterval;unit.shotSpeed=loadout.projectileSpeed;
+        var agent=unit.gameObject.AddComponent<NavMeshAgent>();agent.radius=demo.agent.radius;agent.height=demo.agent.height;
+        agent.speed=10;agent.acceleration=demo.agent.acceleration;agent.angularSpeed=demo.agent.angularSpeed;agent.stoppingDistance=demo.agent.stoppingDistance;
+        agent.avoidancePriority=35+unit.instanceId%35;
+        if(!agent.Warp(hit.position)) throw new Exception("Hero navigation spawn failed");agent.isStopped=true;
+        var actor=unit.gameObject.AddComponent<HeroActor>();var powers=loadout.skills!=null ? unit.gameObject.AddComponent<HeroSkills>() : null;
+        actor.Initialize(this,unit,agent,loadout,powers);Heroes.Add(actor);return actor;
+    }
+    public void RemoveHero(HeroActor actor) {
+        if(actor==null || actor.Unit==Player) return;
+        actor.Shutdown();Heroes.Remove(actor);World.Remove(actor.Unit);ClearProjectiles(actor.Unit);
+        Retire(actor.Unit.ring!=null ? actor.Unit.ring.gameObject : null);Retire(actor.gameObject);
+    }
+    public void FreezeHeroes() { if(jungle!=null) jungle.Freeze(); foreach(var actor in Heroes) if(actor!=null) actor.Freeze();ClearProjectiles(); }
+    public float ResolveDamage(CombatUnit source,CombatUnit target,float raw,int type,string skillId=null,bool basic=false) {
+        if(Time.time<source.weakenUntil) raw*=1-source.weaken;
+        if(type==2 || raw<=0) return raw;
+        bool tower=type==0 && target.kind==CombatUnit.Kind.Tower;
+        if(tower && source.actor) raw+=.4f*source.actor.SpellPower;
+        float aura=target.HasAura("233004",true,5) ? 20 : 0;
+        float resist=type==0 ? (target.armor+aura)*(1-target.ArmorReduction)*(1-target.ArmorCuts*ImpactRules.ArmorStep) :
+            (target.magicResist+aura)*(1-target.MaskReduction)-target.MagicReduction-(target.HasAura("232002",false,6) ? 20 : 0);
+        if(type==1 && target.kind==CombatUnit.Kind.Hero && Heroes.Any(a=>a!=null && a.Active && a.Unit.Alive && a.Unit.team!=target.team && a.Loadout.heroId=="202" &&
+            new Vector2(a.Unit.transform.position.x-target.transform.position.x,a.Unit.transform.position.z-target.transform.position.z).sqrMagnitude<=64)) resist-=10;
+        if(Time.time<target.shatterUntil) resist-=type==0 ? target.flatArmorLoss : target.flatMagicLoss;
+        if(!tower && source.stats!=null)
+            resist=resist*(1-(type==0 ? source.stats.armorPenPercent : source.stats.magicPenPercent))-(type==0 ? source.stats.armorPen : source.stats.magicPen);
+        if(type==1 && source.actor && source.actor.Skills) resist-=source.actor.Skills.Penetration;
+        float result=raw*100/(100+Mathf.Max(0,resist));
+        if(source.kind==CombatUnit.Kind.Hero && target.kind==CombatUnit.Kind.Minion) {
+            if(type==0 && (skillId=="21103" || skillId=="42703" || skillId=="42713") ||
+               type==1 && skillId=="21404") result*=.5f;
+            if(type==0 && skillId=="21202" && source.actor && source.actor.Progression)
+                result+=50+25*Mathf.Clamp(source.actor.Progression.Rank(0),1,5);
+        }
+        result=Mathf.Max(1,result);
+        if(type==0 && basic && source.actor && source.actor.Loadout.heroId=="420") {
+            Vector3 delta=source.transform.position-target.transform.position;delta.y=0;
+            result*=delta.sqrMagnitude>=25 && delta.sqrMagnitude<=49 ? 1 : delta.sqrMagnitude>=9 && delta.sqrMagnitude<25 ? 1.2f : 1.4f;
+        }
+        return result;
+    }
+    public CombatUnit Pick(Vector2 screenPoint)
+    {
+        if(Sight!=null)return Physics.RaycastAll(demo.view.ScreenPointToRay(screenPoint),500,1<<26,QueryTriggerInteraction.Collide)
+            .OrderBy(h=>h.distance).Select(h=>h.collider.GetComponent<CombatUnit>()).FirstOrDefault(t=>t && t.team!=0 && Seen(0,t));
+        RaycastHit hit;
+        return Physics.Raycast(demo.view.ScreenPointToRay(screenPoint),out hit,500,1<<26,QueryTriggerInteraction.Collide) ? hit.collider.GetComponent<CombatUnit>() : null;
+    }
+    public bool InRange(CombatUnit source,CombatUnit target)
+    {
+        Vector3 delta=target.transform.position-source.transform.position; delta.y=0;
+        float range=source.range+(structures!=null ? target.targetCollider.radius : 0);
+        if(delta.sqrMagnitude>range*range) return false;
+        if(structures==null) return !Physics.Linecast(source.transform.position+Vector3.up*1.1f,target.transform.position+Vector3.up*1.1f,~((1<<26)|(1<<27)),QueryTriggerInteraction.Ignore);
+        Vector3 from=source.ShotOrigin,to=target.transform.position+Vector3.up*target.aimHeight;
+        foreach(var hit in Physics.RaycastAll(from,(to-from).normalized,(to-from).magnitude,~(1<<27),QueryTriggerInteraction.Ignore)) {
+            var unit=hit.collider.GetComponentInParent<CombatUnit>();
+            if(unit!=source && unit!=target) return false;
+        }
+        return true;
+    }
+    public bool CanDamage(CombatUnit source,CombatUnit target) {
+        return RoundActive && source!=null && target!=null && source.owner==this && target.owner==this && World.Contains(source) && World.Contains(target) && source.team!=target.team &&
+            !target.Stasis && !source.neutralReturning && !target.neutralReturning && (structures==null || (!structures.MatchEnded && target.kind!=CombatUnit.Kind.Fountain && !structures.IsProtected(target)));
+    }
+    public void ClearProjectiles(CombatUnit source=null) {
+        for(int i=projectiles.Count-1;i>=0;i--) if(source==null || projectiles[i].source==source) {
+            var shot=projectiles[i];Retire(shot.line!=null ? shot.line.gameObject : null);Retire(shot.effect);projectiles.RemoveAt(i);
+        }
+    }
+    public bool ShowEffect()
+    {
+        if(!RoundActive || !Player.Alive || effects==null || selection.Selected.cast==null || (structures!=null && structures.MatchEnded)) return false;
+        CancelAttack();Player.Pose("cast",false,true);
+        Player.motionUntil=Time.time+Mathf.Max(.5f,Player.animationPlayer.GetClip("cast").length);
+        effects.OnUnit(selection.Selected.cast,Player);Status="特效展示。";return true;
+    }
+
+    void Update()
+    {
+        if(!RoundActive || selection.MenuOpen) return;
+        if(!automated && Input.GetKeyDown(KeyCode.Escape)) {
+            if(Sight!=null && Sight.armed)Sight.CancelEye();
+            else if(progression!=null && progression.ShopOpen) progression.SetShop(false);
+            else Pause(!Paused);
+            return;
+        }
+        if(Paused) return;
+        Sight?.Update();
+        if(!automated && Legion!=null && Legion.developer && Input.GetKeyDown(KeyCode.F7))Legion.trace=!Legion.trace;
+        if(!automated && Legion!=null && Input.GetKeyDown(KeyCode.F10))Legion.developer=!Legion.developer;
+        if(!automated) {
+            bool onMap=Map!=null && !progression.ShopOpen && Map.HandleMouse();
+            bool eyeClick=Sight!=null && Sight.InputEyes(onMap);
+            if(!eyeClick && !onMap && skills!=null && skills.ArmedSlot>=0 && Input.GetMouseButtonDown(0) && !skills.PointerOverHud(Input.mousePosition)) skills.CastFromCursor(skills.ArmedSlot);
+            if(!eyeClick && !onMap && Input.GetMouseButtonDown(1) && (skills==null || !skills.PointerOverHud(Input.mousePosition))) {
+                if(skills!=null && skills.ArmedSlot>=0) { skills.CancelAim();return; }
+                var target=Pick(Input.mousePosition);
+                if(target!=null) Attack(target);
+                else { Vector3 point; if(selection.rig.ProjectGround(Input.mousePosition,demo.spawn.y,out point)) Move(point); }
+            }
+            if(!onMap && skills && Player.actor.Progression && Player.actor.Progression.OwnsAxes &&
+                Input.GetKeyDown(KeyCode.D) && !skills.PointerOverHud(Input.mousePosition))
+                Player.actor.Progression.TryDrain(Pick(Input.mousePosition));
+            if(!onMap && skills && Player.actor.Progression && !progression.ShopOpen) {
+                var gear=Player.actor.Progression;
+                for(int slot=0;slot<gear.Inventory.Count;slot++)
+                    if(Input.GetKeyDown((KeyCode)((int)KeyCode.Alpha1+slot))) gear.UseItem(gear.Inventory[slot],Pick(Input.mousePosition));
+            }
+            if(Input.GetKeyDown(KeyCode.S)) CancelAttack();
+            if(Input.GetKeyDown(KeyCode.R) && Player.Alive && (structures==null || !structures.MatchEnded)) { Player.actor.Recall(); Status=structures==null ? "已回到练习出生点。" : "已回到己方泉水。"; }
+            if(Input.GetKeyDown(KeyCode.T)) ResetRound();
+            if(progression!=null && progression.Enabled && Input.GetKeyDown(KeyCode.B)) progression.SetShop(!progression.ShopOpen);
+            if(skills!=null) {
+                bool upgrade=Player.actor.Progression!=null && (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl));
+                for(int i=0;i<3;i++) if(Input.GetKeyDown(i==0 ? KeyCode.Q : i==1 ? KeyCode.W : KeyCode.E)) {
+                    if(upgrade) { Player.actor.Progression.Upgrade(i);Status=Player.actor.Progression.Message; }else if(progression==null || !progression.ShopOpen) skills.CastFromCursor(i);
+                }
+                if(Legion!=null && Legion.Enabled) { if(Input.GetKeyDown(KeyCode.F9)) Legion.Toggle(); }
+                else if(Input.GetKeyDown(KeyCode.F8)) skills.TogglePractice();
+                if(Input.GetKeyDown(KeyCode.V) && Time.time>=Player.motionUntil) ShowEffect();
+            } else if(Input.GetKeyDown(KeyCode.Q) && Time.time>=Player.motionUntil) ShowEffect();
+        }
+        if(structures!=null && structures.MatchEnded) { ClearProjectiles();return; }
+        Legion?.Tick();
+        foreach(var actor in Heroes.ToArray()) if(actor!=null) actor.Tick();
+        if(structures!=null) { structures.Tick();foreach(var enemy in Enemies) TickUnit(enemy); }
+        else { foreach(var enemy in Enemies) TickUnit(enemy); TickUnit(Ally); }
+        TickProjectiles();
+        if(progression!=null) progression.Tick();if(jungle!=null) jungle.Tick();
+        numbers.RemoveAll(n=>Time.time>n.expires);
+    }
+
+    void TickUnit(CombatUnit unit)
+    {
+        if(unit==null) return;
+        if(!unit.Alive) { if(unit.canRespawn && Time.time>=unit.respawnAt) unit.Revive(); return; }
+        var agent=unit.GetComponent<NavMeshAgent>();
+        if(agent!=null && agent.enabled && agent.isOnNavMesh) {
+            if(Time.time<unit.fearUntil && unit.controlSource!=null) {
+                unit.pendingTarget=null;Vector3 requested=unit.transform.position+(unit.transform.position-unit.controlSource.transform.position).normalized*3;NavMeshHit hit;
+                if(NavMesh.SamplePosition(requested,out hit,1,NavMesh.AllAreas)) { agent.isStopped=false;agent.SetDestination(hit.position); }return;
+            }
+            agent.isStopped=true;agent.velocity=Vector3.zero;
+        }
+        if(unit.AttackLocked) { unit.pendingTarget=null;return; }
+        var target=Time.time<unit.tauntUntil && unit.controlSource!=null ? unit.controlSource : unit.lastAttacker!=null ? unit.lastAttacker : Player;
+        if(unit.retaliates && (unit.aggro || Time.time<unit.tauntUntil) && target.Alive && !target.Invisible && InRange(unit,target)) TryWindup(unit,target);
+        ResolveWindup(unit);
+        if(!unit.WindingUp && Time.time>=unit.motionUntil) unit.Pose("battlestand",true);
+    }
+    public void TryWindup(CombatUnit unit,CombatUnit target)
+    {
+        if(unit==null || target==null || Time.time<unit.disarmUntil || !unit.Alive || !target.Alive || !CanDamage(unit,target) || !InRange(unit,target) || unit.WindingUp || unit.AttackLocked || !Seen(unit.team,target) || unit.actor!=null && unit.actor.Skills!=null && !unit.actor.Skills.AutoAllowed || Time.time<unit.nextAttackAt || Time.time<unit.motionUntil) return;
+        Vector3 delta=target.transform.position-unit.transform.position; delta.y=0;
+        if(delta.sqrMagnitude>.001f && (unit.actor!=null || unit.player || unit.kind==CombatUnit.Kind.Minion || unit.kind==CombatUnit.Kind.Monster || structures==null)) unit.transform.rotation=Quaternion.LookRotation(delta);
+        string clip=unit.kind==CombatUnit.Kind.Minion || unit.kind==CombatUnit.Kind.Monster ? "attack1" : unit.shots%2==0 ? "attack1_1" : "attack1_2";
+        if(unit.actor && unit.actor.Skills) clip=unit.actor.Skills.PoseAlias(clip);
+        bool tower=unit.kind==CombatUnit.Kind.Tower || unit.kind==CombatUnit.Kind.Fountain;
+        if(!tower && !unit.Pose(clip,false,true)) throw new Exception("Attack animation is missing: "+clip);
+        Sight?.Expose(unit);
+        unit.pendingTarget=target; unit.strikeAt=Time.time+rules.windup; unit.nextAttackAt=Time.time+unit.interval/unit.GearAttackRate;
+        unit.motionUntil=Time.time+(tower ? rules.windup : unit.animationPlayer.GetClip(clip).length);
+        if(unit.stats!=null) {
+            float windup=Mathf.Min(rules.windup,unit.interval*.35f);unit.strikeAt=Time.time+windup;
+            if(!tower) { float speed=Mathf.Max(1,unit.animationPlayer.GetClip(clip).length/unit.interval);unit.animationPlayer[clip].speed=speed;unit.motionUntil=Time.time+Mathf.Min(unit.interval,unit.animationPlayer.GetClip(clip).length/speed); }
+            if(unit.attackKey>0) unit.strikeAt=Time.time+(unit.motionUntil-Time.time)*unit.attackKey;
+        }
+        if(unit.actor && unit.actor.Skills && unit.actor.Skills.TimeAttack(clip)) return;
+        if(effects!=null && unit.actor!=null) { var loadout=unit.actor.Loadout;effects.OnUnit(unit.shots%2==1 && loadout.muzzle2!=null ? loadout.muzzle2 : loadout.muzzle,unit); }
+    }
+    public void ResolveWindup(CombatUnit unit)
+    {
+        if(!unit.WindingUp || Time.time<unit.strikeAt) return;
+        var target=unit.pendingTarget; unit.pendingTarget=null;
+        if(!unit.Alive || unit.AttackLocked || target==null || !target.Alive || !Seen(unit.team,target) || !InRange(unit,target) || !CanDamage(unit,target)) return;
+        float damage=unit.actor!=null && unit.actor.Skills!=null ? unit.actor.Skills.AutoDamage() : unit.damage;
+        if(unit.actor && unit.actor.Skills && unit.actor.Skills.LaunchBurst(target,damage)) return;
+        bool critical=false;
+        if(unit.actor!=null && unit.actor.Progression!=null) damage=unit.actor.Progression.RollCritical(damage,target,out critical);
+        if(unit.kind==CombatUnit.Kind.Monster || (unit.kind==CombatUnit.Kind.Minion || unit.actor!=null) && unit.shotSpeed<=0) { float hp=target.health;if(target.ReceiveDamage(unit,damage,0,true,critical:critical)) { HitsDelivered++;Impact(unit,target);float dealt=hp-target.health;if(unit.actor!=null && unit.actor.Skills!=null) unit.actor.Skills.OnAutoHit(target,dealt);if(unit.actor!=null && unit.actor.Progression!=null) unit.actor.Progression.OnAutoHit(target,dealt); } unit.shots++; return; }
+        var origin=unit.actor && unit.actor.Skills ? unit.actor.Skills.BasicOrigin() : unit.ShotOrigin;
+        bool gunner=unit.actor && unit.actor.Loadout.heroId=="430";
+        FireProjectile(unit,target,damage,origin,gunner ? 30f : structures!=null ? unit.shotSpeed : rules.projectileSpeed,
+            launched:gunner ? unit.strikeAt : -1,critical:critical);
+    }
+    public void FireProjectile(CombatUnit unit,CombatUnit target,float damage,Vector3 position,float speed,
+        DemoEffects.Spec art=null,DemoEffects.Spec impact=null,bool followup=false,float launched=-1,bool invisible=false,bool skillRound=false,bool rollAtImpact=false,int cast=0,bool critical=false) {
+        var line=CreateLine("PracticeProjectile",arena.transform);
+        Color color=unit.team==0 ? new Color(.8f,.4f,1) : new Color(1,.35f,.12f);
+        bool tower=unit.kind==CombatUnit.Kind.Tower;
+        line.startColor=line.endColor=color; line.startWidth=tower ? .32f : .16f; line.endWidth=tower ? .12f : .06f; line.positionCount=2; line.useWorldSpace=true;
+        line.SetPosition(0,position); line.SetPosition(1,position);
+        var forward=target.transform.position+Vector3.up*target.aimHeight-position;
+        var visual=!invisible && effects!=null ? effects.Projectile(art ?? (tower ? effects.TowerSpec(unit.team) : unit.actor!=null ? unit.actor.Loadout.projectile : null),position,
+            forward.sqrMagnitude>.0001f ? Quaternion.LookRotation(forward) : unit.transform.rotation,tower) : null;
+        if(visual!=null || invisible) line.enabled=false;
+        float travel=Vector3.Distance(position,target.transform.position+Vector3.up*target.aimHeight)/Mathf.Max(.1f,speed);
+        projectiles.Add(new Projectile { source=unit,target=target,damage=damage,position=position,expires=Time.time+Mathf.Max(12,travel+8),line=line,effect=visual,round=round,speed=speed,updatedAt=launched,impact=impact,followup=followup,skillRound=skillRound,cast=cast,critical=critical,rollAtImpact=rollAtImpact }); if(!followup) unit.shots++;
+    }
+    void Impact(CombatUnit source,CombatUnit target) {
+        if(effects!=null) effects.Impact(source.kind==CombatUnit.Kind.Tower ? effects.towerImpact : source.actor!=null ? source.actor.Loadout.impact : null,target);
+    }
+    void TickProjectiles()
+    {
+        foreach(var shot in projectiles.ToArray()) {
+            if(!projectiles.Contains(shot)) continue;
+            bool remove=shot.round!=round || shot.source==null || !World.Contains(shot.source) || shot.target==null || !shot.target.Alive || Time.time>=shot.expires;
+            if(!remove) {
+                Vector3 target=shot.target.transform.position+Vector3.up*shot.target.aimHeight, previous=shot.position;
+                float speed=shot.speed;
+                float elapsed=shot.updatedAt<0 ? Time.deltaTime : Mathf.Max(0,Time.time-shot.updatedAt);
+                if(shot.updatedAt>=0) shot.updatedAt=Time.time;
+                shot.position=Vector3.MoveTowards(previous,target,speed*elapsed);
+                if(Sight!=null)shot.line.forceRenderingOff=!Sight.Lit(0,shot.position);
+                shot.line.SetPosition(0,shot.position-((target-previous).normalized*.65f)); shot.line.SetPosition(1,shot.position);
+                if(shot.effect!=null) { shot.effect.transform.position=shot.position;if((target-previous).sqrMagnitude>.001f) shot.effect.transform.rotation=Quaternion.LookRotation(target-previous); }
+                if((target-shot.position).sqrMagnitude<(shot.updatedAt>=0 ? .000001f : .01f)) {
+                    float hp=shot.target.health;
+                    bool blocked=(shot.skillRound || shot.rollAtImpact) && (Time.time<shot.source.blindUntil || Time.time<shot.source.disarmUntil);
+                    if(shot.rollAtImpact && !blocked && shot.source.actor && shot.source.actor.Progression && CanDamage(shot.source,shot.target))
+                        shot.damage=shot.source.actor.Progression.RollCritical(shot.damage,shot.target,out shot.critical);
+                    if(!blocked && shot.target.ReceiveDamage(shot.source,shot.damage,0,!shot.skillRound,shot.skillRound,cast:shot.cast,critical:shot.critical)) { HitsDelivered++;
+                        if(shot.impact!=null) effects.Impact(shot.impact,shot.target);else Impact(shot.source,shot.target);
+                        // Use the primary loss only. Nested passives can also reduce the target's health.
+                        float dealt=hp-shot.target.health;
+                        var actor=shot.source.actor;
+                        if(actor && !shot.skillRound && !shot.followup && actor.Skills)
+                            actor.Skills.OnAutoHit(shot.target,dealt);
+                        if(actor && actor.Progression) {
+                            if(shot.skillRound) actor.Progression.Siphon(shot.target,dealt);
+                            else actor.Progression.OnAutoHit(shot.target,dealt);
+                        }
+                     }
+                    if(structures!=null && structures.MatchEnded) { ClearProjectiles(); return; }
+                    remove=true;
+                }
+            }
+            if(remove) { Retire(shot.line.gameObject);Retire(shot.effect);projectiles.Remove(shot); }
+        }
+    }
+    public void UnitDied(CombatUnit unit,CombatUnit source=null) {
+        if(unit.IsProjection) return;
+        foreach(var a in Heroes.ToArray()) if(a!=null && a.Skills!=null && a.Unit!=unit && a.Unit.Alive) a.Skills.RosterDeath(unit,source);
+        if(unit.actor!=null) unit.actor.OnDeath();
+        if(unit.player) { PlayerDeaths++;Status="已死亡，稍后在己方出生点复活。"; }
+        else if(Player!=null && source==Player && unit.team!=Player.team) Kills++;
+        World.NotifyDeath(unit,source);
+        if(structures!=null) { structures.UnitDied(unit);if(structures.MatchEnded) numbers.Clear(); }
+    }
+    public void UnitRevived(CombatUnit unit) {
+        World.NotifyRevive(unit);
+        if(unit.player) { Revivals++;Status="已在己方出生点复活。"; }
+    }
+    public void ShowDamage(CombatUnit unit,float amount) {
+        // Aggregate only the display. Combat, shields, debuffs and healing
+        // have already been resolved independently for each component.
+        int lane=0;
+        for(int i=numbers.Count-1;i>=0;i--) {
+            var n=numbers[i];
+            if(n.cue!=0 || n.target!=unit) continue;
+            if(n.frame==Time.frameCount) { n.amount+=amount;n.hits++;return; }
+            if(n.expires>Time.time+.55f) lane++;
+        }
+        numbers.Add(new Number {target=unit,frame=Time.frameCount,hits=1,
+            position=unit.transform.position+Vector3.up*(2.1f+.5f*(lane%3)),amount=amount,expires=Time.time+.8f});
+    }
+    internal bool HasDamageTotal(CombatUnit unit,int count,float loss) =>
+        numbers.Any(n=>n.cue==0 && n.target==unit && n.hits==count && Mathf.Abs(n.amount-loss)<.1f);
+    LineRenderer CreateLine(string label,Transform parent)
+    {
+        var root=new GameObject(label); root.transform.SetParent(parent,false); var line=root.AddComponent<LineRenderer>();
+        line.sharedMaterial=lineMaterial; line.numCapVertices=4; line.shadowCastingMode=ShadowCastingMode.Off; line.receiveShadows=false; return line;
+    }
+    public LineRenderer CreateRing(string label,float radius,Transform parent)
+    {
+        var ring=CreateLine(label,parent); ring.useWorldSpace=false; ring.loop=true; ring.positionCount=48;
+        ring.startWidth=ring.endWidth=.07f;
+        for(int i=0;i<48;i++) { float angle=i*Mathf.PI*2/48; ring.SetPosition(i,new Vector3(Mathf.Cos(angle)*radius,0,Mathf.Sin(angle)*radius)); }
+        return ring;
+    }
+
+    public void DrawHud()
+    {
+        if(!RoundActive || selection.MenuOpen) return;
+        if(Paused) {
+            Color before=GUI.color;
+            GUI.color=new Color(.02f,.04f,.065f,.72f);
+            GUI.DrawTexture(new Rect(0,0,1280,720),Texture2D.whiteTexture);
+            GUI.color=before;
+            GUI.Box(new Rect(455,175,370,370),"");
+            GUI.Label(new Rect(470,195,340,54),"对局暂停",new GUIStyle(GUI.skin.label) { fontSize=28,alignment=TextAnchor.MiddleCenter });
+            var button=new GUIStyle(GUI.skin.button) { fontSize=19 };
+            if(GUI.Button(new Rect(500,260,280,50),"继续游戏（Esc）",button)) Pause(false);
+            if(GUI.Button(new Rect(500,322,280,50),"重新开局",button)) ResetRound();
+            if(GUI.Button(new Rect(500,384,280,50),"返回选人",button)) selection.OpenMenu();
+            if(GUI.Button(new Rect(500,446,280,50),"退出游戏",button)) Application.Quit();
+            return;
+        }
+        if(!Compact && Map!=null) Map.DrawStatus();
+        else if(!Compact)DrawLegacyStatus();
+        var matrix=GUI.matrix; GUI.matrix=Matrix4x4.identity;
+        if(structures==null || !structures.MatchEnded) {
+            foreach(var unit in World.Units) if(structures==null || !selection.rig.Overview || unit.kind==CombatUnit.Kind.Hero) DrawHealth(unit);
+        }
+        var numberStyle=new GUIStyle(GUI.skin.label) { fontSize=18,alignment=TextAnchor.MiddleCenter };
+        if(!selection.rig.Overview) foreach(var number in numbers) {
+            if(Sight!=null && (number.target ? !Seen(0,number.target) : !Sight.Lit(0,number.position)))continue;
+            var point=demo.view.WorldToScreenPoint(number.position+Vector3.up*(.8f-(number.expires-Time.time)));
+            if(point.z<=0 || UnderPanel(point)) continue;
+            // Reserve screen space for the nameplate regardless of camera zoom.
+            string caption=number.cue==0 ? "-"+number.amount.ToString("0")+(number.hits>1 ? " ("+number.hits+"段)" : "") :
+                number.cue==63050 ? "重伤" : number.cue==63020 ? "法术吸收" :
+                number.cue==63006 ? "生命流失" : number.cue==63017 ? "燃烧" : "减速";
+            var original=numberStyle.normal.textColor;
+            var box=new Rect(point.x-65,Screen.height-point.y-50,130,26);
+            numberStyle.normal.textColor=Color.black;
+            GUI.Label(box,caption,numberStyle);
+            box.y-=2;
+            numberStyle.normal.textColor=number.cue==0 ? Color.white : (number.cue==63050 || number.cue==63017 || number.cue==63006) ? new Color(1,.47f,.35f) : new Color(.45f,.93f,1);
+            GUI.Label(box,caption,numberStyle);
+            numberStyle.normal.textColor=original;
+        }
+        if(jungle!=null && !Compact) jungle.DrawMarkers();
+        if(Sight!=null && !progression.ShopOpen && !structures.MatchEnded)Legion.EyeLabels();
+        GUI.matrix=matrix;
+        if(structures!=null) structures.DrawResult();
+        if(Compact)Legion.PlayerHud();
+        else if(skills!=null && (Map==null || !selection.rig.Overview)) skills.DrawHud();
+        if(!Compact && companion!=null && !(Legion?.Enabled ?? false)) companion.DrawHud();
+        if(progression!=null && (!Compact || progression.ShopOpen)) progression.DrawHud();
+        if(Map!=null && !progression.ShopOpen) Map.Draw();
+        if(Sight!=null && !structures.MatchEnded)Legion.EyeHud();
+        if(Legion!=null && Legion.Enabled && !progression.ShopOpen && !structures.MatchEnded) Legion.Draw();
+    }
+    bool UnderPanel(Vector3 point) {
+        if(Map==null) return false;
+        float scale=Mathf.Min(Screen.width/1280f,Screen.height/720f);
+        float x=(point.x-Screen.width*.5f)/scale+640,y=(Screen.height*.5f-point.y)/scale+360;
+        if(Compact)return Legion.HudHit(new Vector2(x,y));
+        return x<335 && (y<560 || Sight!=null) || x>967 && y<310 || y<115 || x>315 && x<970 && y>560 && !selection.rig.Overview;
+    }
+    void DrawLegacyStatus() {
+        var style=new GUIStyle(GUI.skin.label) { fontSize=18,wordWrap=true };
+        bool growth=progression!=null && progression.Enabled;float panel=growth ? 306 : 420,inside=panel-30;
+        GUI.Box(new Rect(14,14,panel,190),"");
+        GUI.Label(new Rect(28,23,inside,26),(structures==null ? "中路练习区 · " : "三路推塔 · ")+Player.label,style);
+        GUI.Label(new Rect(28,51,inside,44),"生命 "+Player.health.ToString("0")+" / "+Player.maxHealth.ToString("0")+"   击倒 "+Kills+"   死亡 "+PlayerDeaths,style);
+        GUI.Label(new Rect(28,growth ? 96 : 81,inside,growth ? 35 : 50),Status,style);
+        GUI.Label(new Rect(28,133,inside,58),skills!=null ? "S 停止 · R 回泉水 · T 重新开局\nQ/W/E 技能 · F8 练习英雄" : structures==null ? "S 取消攻击 · R 回出生点 · T 重置练习\n技能尚未接入；练习敌人受击后会反击。" : "S 停止 · R 回泉水 · T 重新开局\n"+(effects!=null ? "Q 特效展示 · " : "")+"泉水为友军持续回血。",style);
+        if(GUI.Button(new Rect(14,250,210,36),structures==null ? "重置练习（T）" : "重新开局（T）")) ResetRound();
+        if(structures!=null) structures.DrawSummary();
+    }
+    void DrawHealth(CombatUnit unit)
+    {
+        if(unit==null || Sight!=null && (!Seen(0,unit) || unit.team!=0 && !Sight.Lit(0,unit.transform.position) && !Sight.Revealed(unit) && unit.kind!=CombatUnit.Kind.Hero)) return;
+        if(structures!=null && unit.kind==CombatUnit.Kind.Fountain) {
+            Vector3 screen=demo.view.WorldToScreenPoint(unit.transform.position+Vector3.up*2.3f);
+            if(screen.z>0 && !UnderPanel(screen)) GUI.Label(new Rect(screen.x-80,Screen.height-screen.y-20,160,24),unit.label+" · 恢复区",new GUIStyle(GUI.skin.label) { alignment=TextAnchor.MiddleCenter });
+            return;
+        }
+        var point=demo.view.WorldToScreenPoint(unit.transform.position+Vector3.up*Mathf.Max(unit.markerHeight,Mathf.Max(2.15f,unit.aimHeight+1)));
+        if(point.z<=0 || point.x<0 || point.x>Screen.width || point.y<0 || point.y>Screen.height || !unit.player && UnderPanel(point)) return;
+        bool minion=unit.kind==CombatUnit.Kind.Minion;
+        if((minion || unit.kind==CombatUnit.Kind.Monster) && !unit.Alive) return;
+        float width=minion ? 40 : 96,height=minion ? 4 : 7,x=point.x-width*.5f,y=Screen.height-point.y;
+        var label=new GUIStyle(GUI.skin.label) { fontSize=13,alignment=TextAnchor.MiddleCenter };
+        if(!minion) GUI.Label(new Rect(x-25,y-25,146,24),unit.Alive ? unit.label+(structures!=null && structures.IsProtected(unit) ? " · 保护" : "") :
+            unit.canRespawn ? "复活 "+Mathf.CeilToInt(unit.respawnAt-Time.time) : "已摧毁",label);
+        if(skills!=null && unit.Alive) {
+            string control=Time.time<unit.stunUntil ? "眩晕" : Time.time<unit.fearUntil ? "恐惧" : Time.time<unit.rootUntil ? "定身" : Time.time<unit.tauntUntil ? "嘲讽" : Time.time<unit.silenceUntil ? "沉默" : Time.time<unit.slowUntil ? "减速" : "";
+            if(control!="") GUI.Label(new Rect(x-25,y+9,146,22),control,label);
+        }
+        Color color=GUI.color; GUI.color=new Color(.12f,.12f,.12f,.9f); GUI.DrawTexture(new Rect(x,y,width,height),Texture2D.whiteTexture);
+        GUI.color=unit.team==2 ? new Color(1,.75f,.2f) : unit.team==0 ? new Color(.25f,.85f,.5f) : new Color(1,.25f,.25f);
+        GUI.DrawTexture(new Rect(x,y,width*unit.health/unit.maxHealth,height),Texture2D.whiteTexture); GUI.color=color;
+    }
+    void OnDestroy() { EndRound(); if(Map!=null) Map.Dispose(); if(lineMaterial!=null) Destroy(lineMaterial); }
+}

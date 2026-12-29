@@ -1,0 +1,9 @@
+Library/
+Logs/
+UserSettings/
+.env*
+*.pdb
+*.apk
+*.log
+*.zip
+__pycache__/

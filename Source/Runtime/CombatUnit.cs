@@ -1,0 +1,164 @@
+using UnityEngine;
+
+// Per-instance combat state. Visual prefabs provide art and animation, never game logic.
+public sealed partial class CombatUnit : MonoBehaviour
+{
+    public enum Kind { Hero, Tower, Crystal, Barracks, Fountain, Minion, Monster }
+    public BattleStats stats;
+    public int rewardGold,rewardExperience;
+    public bool neutralReturning;
+    public Kind kind;
+    public bool canRespawn=true;
+    public bool IsProjection { get; set; }
+    public float aimHeight=1.1f,shotSpeed=10,markerHeight;
+    public int lane=-1,tier;
+    public string nativeId;
+    public CombatDemo owner;
+    public HeroActor actor;
+    public int instanceId;
+    public CombatUnit lastAttacker;
+    public int team;
+    public bool player, retaliates, aggro;
+    public string label;
+    public float maxHealth, health, damage, range, interval, nextAttackAt, respawnAt;
+    public int hitsReceived, shots;
+    public Vector3 spawn;
+    public float armor,magicResist,invisibleUntil;
+    public float slowUntil,slowAmount,armorReduction,armorReductionUntil,attackSlow,markUntil;
+    public float vulnerableUntil,weakenUntil,weaken,shatterUntil,flatArmorLoss,flatMagicLoss;
+    public float WoundUntil { get => vulnerableUntil; set => vulnerableUntil=value; }
+    public int adolfMarks;
+    public int arrowStacks;
+    public float arrowStackUntil,magicReduction,magicReductionUntil;
+    public float MagicReduction { get { return Time.time<magicReductionUntil ? magicReduction : 0; } }
+    public void ReduceMagic(float amount,float duration) { magicReduction=amount;magicReductionUntil=Time.time+duration; }
+    public CombatUnit controlSource;
+    public bool Invisible { get { return Stasis || Time.time<invisibleUntil; } }
+    public bool AttackLocked { get { return Stasis || Time.time<stunUntil || Time.time<fearUntil; } }
+    public bool MovementLocked { get { return AttackLocked || Time.time<rootUntil; } }
+    [System.NonSerialized] public float frostUntil,drainSlowUntil;
+    float cleaveUntil;
+    int cutCount;
+    public int ArmorCuts=>Time.time<cleaveUntil ? cutCount : 0;
+    public void CleaveArmor() { cutCount=Mathf.Min(ImpactRules.ArmorMax,ArmorCuts+1);cleaveUntil=Time.time+ImpactRules.ArmorTime; }
+    public float MoveMultiplier=>1-Mathf.Max(IceSlow,Mathf.Max(Time.time<drainSlowUntil ? DrainRules.Speed : 0,Mathf.Max(Time.time<slowUntil ? slowAmount : 0,Time.time<frostUntil ? ImpactRules.FrostSlow : 0)));
+    public float ArmorReduction { get { return Mathf.Max(Time.time<armorReductionUntil ? armorReduction : 0,Time.time<markUntil ? adolfMarks*.03f : 0); } }
+    public void Slow(float amount,float duration) { if(Stasis) return;slowAmount=amount;slowUntil=Time.time+duration*ControlScale; }
+    public void ReduceArmor(float amount,float duration) { armorReduction=amount;armorReductionUntil=Time.time+duration; }
+    public void ResetControl() { ResetEquipmentStatus(); cleaveUntil=drainSlowUntil=frostUntil=vulnerableUntil=blindUntil=disarmUntil=weakenUntil=shatterUntil=stunUntil=silenceUntil=rootUntil=fearUntil=tauntUntil=invisibleUntil=slowUntil=armorReductionUntil=attackSlowUntil=markUntil=arrowStackUntil=magicReductionUntil=0;adolfMarks=arrowStacks=0;controlSource=null; }
+    public GameObject visual;
+    public Animation animationPlayer;
+    public CapsuleCollider targetCollider;
+    public float HitRadius { get { return targetCollider!=null ? targetCollider.radius*Mathf.Max(Mathf.Abs(transform.lossyScale.x),Mathf.Abs(transform.lossyScale.z)) : 0; } }
+    public LineRenderer ring;
+    public CombatUnit pendingTarget;
+    public float strikeAt, motionUntil;
+    public float attackKey;
+    public bool Alive { get { return health>0; } }
+    public bool WindingUp { get { return pendingTarget!=null; } }
+    public Vector3 ShotOrigin {
+        get {
+            if(kind==Kind.Tower && visual!=null) {
+                foreach(var t in visual.GetComponentsInChildren<Transform>(true)) if(t.name=="Dummy_attack1") return t.position;
+            }
+            return transform.position+Vector3.up*aimHeight;
+        }
+    }
+    string motion;
+
+    public void Initialize(CombatDemo host,bool isPlayer,int side,string name,GameObject model,Vector3 position,
+                           float hp,float attack,float attackRange,float attackInterval)
+    {
+        owner=host; player=isPlayer; team=side; label=name; visual=model; spawn=position;
+        stats=null;rewardGold=rewardExperience=0;markerHeight=0;neutralReturning=false;actor=null;
+        owner.World.Register(this);lastAttacker=null;
+        armor=magicResist=0;ResetControl();
+        maxHealth=health=hp; damage=attack; range=attackRange; interval=attackInterval;
+        hitsReceived=shots=0; aggro=false; pendingTarget=null; respawnAt=0; motionUntil=0;
+        nextAttackAt=Time.time+.25f; transform.position=position;
+        animationPlayer=model.GetComponent<Animation>(); motion=null;
+        targetCollider=GetComponent<CapsuleCollider>() ?? gameObject.AddComponent<CapsuleCollider>();
+        gameObject.layer=26; targetCollider.isTrigger=true; targetCollider.radius=.55f;
+        targetCollider.height=2; targetCollider.center=Vector3.up; targetCollider.enabled=true;
+        Pose("stand",true,true);
+    }
+
+    public bool Pose(string name,bool loop,bool restart=false)
+    {
+        if(actor && actor.Skills) name=actor.Skills.PoseAlias(name);
+        if(animationPlayer==null || animationPlayer[name]==null) return false;
+        if(motion==name && !restart) return true;
+        animationPlayer[name].wrapMode=loop ? WrapMode.Loop : WrapMode.ClampForever;
+        if(restart) animationPlayer[name].time=0;
+        animationPlayer.CrossFade(name,.08f); motion=name; return true;
+    }
+
+    public bool ReceiveDamage(CombatUnit source,float amount,int damageType=0,bool basic=false,bool skill=false,string skillId=null,int cast=0,bool periodic=false,bool critical=false)
+    {
+        if(!owner.CanDamage(source,this) || !Alive || amount<=0) return false;
+        if(skill && !periodic && AbsorbSpell(source,cast)) return false;
+        if(basic && (Time.time<source.blindUntil || Time.time<source.disarmUntil)) return false;
+        if(basic && source.actor!=null && source.actor.Loadout.heroId=="508") { damageType=2;amount*=kind==Kind.Tower ? .4f : .8f; }
+        if(source.actor && source.actor.Loadout.heroId=="469" && (kind==Kind.Tower || kind==Kind.Barracks || kind==Kind.Crystal)) amount*=.7f;
+        amount=owner.ResolveDamage(source,this,amount,damageType,skillId,basic);
+        foreach(var a in owner.Heroes) if(a && a.Skills) amount*=a.Skills.DomeFactor(this);
+        if(actor!=null && actor.Skills!=null) amount=actor.Skills.Defend(amount,basic,source);
+        var defender=actor ? actor.Progression : null;
+        if(amount<=0) return false;
+        if(source.actor && source.actor.Progression) source.actor.Progression.RequestWound(this,damageType);
+        if(basic && defender) defender.ReflectRequest(source,critical);
+        if(defender) amount=defender.DefendGear(source,amount,damageType,basic);
+        if(actor && actor.Skills && amount>=health) amount=actor.Skills.AfterShields(amount);
+        if(amount<=0) return false;
+        float received=Mathf.Min(health,amount); health-=received; hitsReceived++;
+        if(defender) defender.AfterGearDamage(source);
+        if(damageType==0 && source.actor && source.actor.Progression) source.actor.Progression.PhysicalContact(this);
+        if(source.actor && source.actor.Progression) source.actor.Progression.Contact(this,damageType,skill);
+        if(basic && defender) defender.Retaliate(source);
+        if(team<2 && source.team<2 && !periodic)owner.Sight?.Expose(source,true);
+        owner.ShowDamage(this,received); aggro=true;lastAttacker=source;
+        if(kind==Kind.Monster && owner.jungle!=null) owner.jungle.OnDamaged(this,source);
+        if(!Alive) {
+            health=0; pendingTarget=null; targetCollider.enabled=false;
+            if(owner.effects!=null && (kind==Kind.Tower || kind==Kind.Barracks || kind==Kind.Crystal))
+                owner.effects.Play(owner.effects.buildingDestruction,transform.position,transform.rotation);
+            respawnAt=Time.time+(actor!=null ? (actor.Progression!=null ? actor.Progression.Stats.respawn : actor.Loadout.respawn>0 ? actor.Loadout.respawn : owner.rules.playerRespawn) : owner.rules.enemyRespawn);
+            Pose("death",false,true); owner.UnitDied(this,source);
+        }
+        return true;
+    }
+
+    public void Revive()
+    {
+        health=maxHealth; aggro=false; pendingTarget=null; motionUntil=0;
+        ResetControl();lastAttacker=null;if(actor!=null) actor.OnRevive();
+        nextAttackAt=Time.time+interval; targetCollider.enabled=true;
+        if(actor==null) transform.position=spawn;
+        Pose("stand",true,true); respawnAt=0;
+        owner.UnitRevived(this);
+    }
+
+    void OnDisable() { if(owner!=null) owner.World.Remove(this); }
+    void OnDestroy() { if(owner!=null) owner.World.Remove(this); }
+
+    readonly System.Collections.Generic.List<Renderer> fogParts=new System.Collections.Generic.List<Renderer>();
+    bool fogHidden;
+    void LateUpdate()
+    {
+        if(owner && team!=0 && !Application.isBatchMode) {
+            bool hide=owner.Sight!=null && !owner.Seen(0,this);
+            if(hide || fogHidden) {
+                GetComponentsInChildren<Renderer>(true,fogParts);
+                foreach(var r in fogParts)r.forceRenderingOff=hide;
+                if(ring)ring.forceRenderingOff=hide;
+            }
+            fogHidden=hide;
+        }
+        // The navigation actor owns world movement; retain the clip's actual bone curves.
+        if(visual!=null) visual.transform.localPosition=Vector3.zero;
+        if(ring!=null) {
+            ring.transform.position=transform.position+Vector3.up*.04f;
+            ring.startColor=ring.endColor=Alive ? (team==2 ? new Color(1,.8f,.2f) : team==0 ? new Color(.2f,.85f,1) : new Color(1,.25f,.2f)) : Color.gray;
+        }
+    }
+}

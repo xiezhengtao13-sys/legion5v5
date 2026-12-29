@@ -1,0 +1,95 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using UnityEngine;
+
+// Native art is driven by this new local lifetime controller, without game scripts.
+public sealed class DemoEffects : MonoBehaviour
+{
+    [Serializable] public class Spec { public string id,bone; public GameObject prefab; public float scale=1,duration=1; }
+    BattleCalibration calibration;
+    void Awake() { calibration=GetComponent<BattleCalibration>(); }
+    public Spec towerProjectile,towerImpact,buildingDestruction;
+    public Spec[] towerProjectiles;
+    public Spec TowerSpec(int team) { return towerProjectiles!=null && team>=0 && team<towerProjectiles.Length ? towerProjectiles[team] : towerProjectile; }
+    // No mesh is serialized on these two nodes. Allow previewing the old
+    // reconstruction independently from the APK-only presentation.
+    internal static bool PreviewBladeMesh=Array.IndexOf(Environment.GetCommandLineArgs(),"-bladeTrailPreview")>=0;
+    public int Spawned { get; private set; }
+    public int TowerProjectiles { get; private set; }
+    public int Impacts { get; private set; }
+    public int ActiveCount { get { return instances.Count(x=>x.root!=null && x.root.activeSelf); } }
+    internal TeamVision sight;
+    class Instance { public Renderer[] fogParts; public GameObject root,visual; public float expires; }
+    readonly List<Instance> instances=new List<Instance>();
+    public GameObject Play(Spec spec,Vector3 position,Quaternion rotation,Transform anchor=null,float duration=-1,bool sustain=false)
+    {
+        if(spec==null || spec.prefab==null) return null;
+        // Imported bones can have a centimetre scale. Binding position/rotation must
+        // not shrink metre-sized native effects by inheriting that skeleton scale.
+        var root=new GameObject("Effect_"+spec.id);if(anchor!=null) root.transform.SetParent(anchor,true);
+        // FX 2082 and 416009 explicitly bind at the foot, without the legacy lift.
+        bool blade=anchor && (spec.id=="900_56" || spec.id=="416_3_2") && anchor.name=="Dummy_foot_0";
+        if(!blade && !string.IsNullOrEmpty(spec.bone) && (spec.bone.Contains("ground") || spec.bone.Contains("foot"))) position+=Vector3.up*.2f;
+        if(blade) root.transform.SetLocalPositionAndRotation(Vector3.zero,Quaternion.identity);
+        else root.transform.SetPositionAndRotation(position,rotation);
+        var visual=Instantiate(spec.prefab,root.transform,false);visual.transform.localScale*=spec.scale;
+        // Some native effects were stored inactive until the original client spawned them.
+        if(!visual.activeSelf) visual.SetActive(true);
+        if(calibration) calibration.Apply(spec.id,visual.transform);
+        if(spec.id=="900_56" && !PreviewBladeMesh) {
+            foreach(var mesh in visual.GetComponentsInChildren<MeshFilter>(true))
+                if(mesh.name=="m_trial01_0") mesh.sharedMesh=null;
+        }
+        foreach(var system in visual.GetComponentsInChildren<ParticleSystem>(true)) {
+            var main=system.main;main.stopAction=ParticleSystemStopAction.None;
+            if(spec.id=="900_56" && !PreviewBladeMesh && system.name=="p_flare03_6") {
+                system.Stop(false,ParticleSystemStopBehavior.StopEmittingAndClear);
+                var emission=system.emission;emission.enabled=false;
+                continue;
+            }
+            if(sustain) main.loop=true;
+            system.Play(false);
+        }
+        foreach(var trail in visual.GetComponentsInChildren<TrailRenderer>(true)) { trail.autodestruct=false;trail.Clear();trail.emitting=true; }
+        foreach(var animation in visual.GetComponentsInChildren<Animation>(true)) if(animation.clip!=null) animation.Play(animation.clip.name);
+        instances.Add(new Instance { fogParts=sight!=null && !Application.isBatchMode ? visual.GetComponentsInChildren<Renderer>(true) : null,root=root,visual=visual,expires=Time.time+(duration<0 ? spec.duration : duration) });Spawned++;return root;
+    }
+    public GameObject OnUnit(Spec spec,CombatUnit unit,float duration=-1,bool sustain=false)
+    {
+        if(spec==null || unit==null || !unit.Alive) return null;
+        Transform anchor=unit.visual.transform;
+        if(!string.IsNullOrEmpty(spec.bone)) anchor=unit.visual.GetComponentsInChildren<Transform>(true).FirstOrDefault(t=>t.name==spec.bone) ?? anchor;
+        return Play(spec,anchor.position,unit.transform.rotation,anchor,duration,sustain);
+    }
+    public GameObject Projectile(Spec spec,Vector3 position,Quaternion rotation,bool tower)
+    {
+        // The projectile controller owns retirement. Native one-shot emitters otherwise
+        // disappear while a slower homing shot is still travelling.
+        var root=Play(spec,position,rotation,null,float.PositiveInfinity,true);if(root!=null && tower) TowerProjectiles++;return root;
+    }
+    public void Impact(Spec spec,CombatUnit unit) {
+        var root=unit!=null && !unit.Alive ? Play(spec,unit.transform.position,unit.transform.rotation) : OnUnit(spec,unit);
+        if(root!=null) Impacts++;
+    }
+    void LateUpdate()
+    {
+        for(int i=instances.Count-1;i>=0;i--) {
+            var item=instances[i];
+            if(item.root==null || Time.time>=item.expires) { if(item.root!=null) { item.root.SetActive(false);Destroy(item.root); }instances.RemoveAt(i); }
+            else if(item.visual!=null) {
+                item.visual.transform.localPosition=Vector3.zero;
+                if(item.fogParts!=null && sight!=null) {
+                    bool hide=!sight.Lit(0,item.root.transform.position);
+                    foreach(var r in item.fogParts)if(r)r.forceRenderingOff=hide;
+                }
+            }
+        }
+    }
+    public void Clear()
+    {
+        foreach(var item in instances) if(item.root!=null) { item.root.SetActive(false);Destroy(item.root); }
+        instances.Clear();
+    }
+    void OnDestroy() { Clear(); }
+}

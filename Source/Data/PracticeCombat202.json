@@ -1,0 +1,13 @@
+{
+  "playerHealth": 555.0,
+  "playerDamage": 51.0,
+  "attackRange": 7.0,
+  "projectileSpeed": 10.0,
+  "playerRespawn": 5.0,
+  "attackInterval": 1.2,
+  "windup": 0.4,
+  "enemyHealth": 153,
+  "enemyDamage": 35,
+  "enemyInterval": 1.8,
+  "enemyRespawn": 3
+}

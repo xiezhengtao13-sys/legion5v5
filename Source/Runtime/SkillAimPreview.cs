@@ -1,0 +1,58 @@
+using UnityEngine;
+
+// Native indicator art; preview and casting share the same target/navigation decision.
+public sealed class SkillAimPreview : MonoBehaviour
+{
+    public CombatDemo combat;
+    public GameObject circlePrefab,linePrefab,conePrefab;
+    public bool PreviewValid { get; private set; }
+    public Vector3 Destination { get; private set; }
+    public string Reason { get; private set; }
+    public int VisibleCount { get { return (range!=null && range.activeSelf ? 1 : 0)+(shape!=null && shape.activeSelf ? 1 : 0); } }
+    GameObject range,shape;GameObject currentShape;
+    bool manual;Vector3 testPoint;CombatUnit testTarget;
+    static readonly Color ready=new Color(.5f,.95f,1,.75f),blocked=new Color(1,.32f,.22f,.75f);
+    public void SetPoint(Vector3 point,CombatUnit target=null) { manual=true;testPoint=point;testTarget=target; }
+    void LateUpdate() {
+        if(combat==null || combat.skills==null || !combat.RoundActive || combat.selection.MenuOpen || !combat.Player.Alive || combat.structures.MatchEnded || combat.skills.ArmedSlot<0) { Clear();return; }
+        Vector3 point;CombatUnit target;
+        if(manual) { point=testPoint;target=testTarget; }
+        else { if(!combat.selection.rig.ProjectGround(Input.mousePosition,combat.demo.spawn.y,out point)) { Hide();return; }target=combat.Pick(Input.mousePosition); }
+        Render(combat.skills.ArmedSlot,point,target);
+    }
+    public void Render(int slot,Vector3 point,CombatUnit selected=null) {
+        var actor=combat.Player.actor;var s=actor.Skills.CurrentSkill(slot);var origin=actor.Unit.transform.position;
+        Vector3 direction,destination;CombatUnit target;string reason;
+        bool geometry=actor.Skills.TryAim(slot,point,selected,out direction,out destination,out target,out reason);
+        Destination=destination;PreviewValid=geometry && (!s.restored || actor.Progression.Level>=s.required) && actor.Skills.Remaining(slot)<=0 && actor.Skills.Mana>=s.cost &&
+            !actor.Skills.Busy && !actor.Skills.Channeling && !actor.Skills.Spinning && !actor.Unit.AttackLocked && Time.time>=actor.Unit.silenceUntil && Time.time>=actor.Unit.tauntUntil;
+        Reason=reason;Color tint=PreviewValid ? ready : blocked;
+        if(s.range>0) { if(range==null) range=Instantiate(circlePrefab);Place(range,origin,Quaternion.identity,new Vector3(2*s.range,1,2*s.range),new Color(tint.r,tint.g,tint.b,.45f),0); }
+        else if(range!=null) range.SetActive(false);
+        bool targeted=s.mode=="target" || s.mode=="strike" || s.mode=="bounce" || s.mode=="drain" || s.mode=="chain" || s.mode=="thunder" || s.mode=="wind";
+        bool line=s.mode=="line" || s.mode=="dash" || s.mode=="axe" || s.mode=="double" || s.mode=="bolt" || s.mode=="cannon" || s.mode=="triple" || s.mode=="bind" || s.mode=="pierce" || s.mode=="charge";
+        bool cone=s.mode=="cone" || s.mode=="cleave" || s.mode=="net";
+        var prefab=line ? linePrefab : cone ? conePrefab : circlePrefab;
+        if(currentShape!=prefab) { Retire(shape);shape=null;currentShape=prefab; }
+        if(shape==null) shape=Instantiate(prefab);
+        var rotation=Quaternion.LookRotation(direction);
+        if(line) Place(shape,origin,rotation,new Vector3(s.width,1,s.mode=="charge" || s.mode=="dash" ? Vector3.Distance(origin,destination) : s.range),tint,0);
+        else if(cone) Place(shape,origin,rotation,new Vector3(s.range,1,s.range),tint,s.angle);
+        else {
+            Vector3 center=targeted ? (target!=null ? target.transform.position : point) : destination;
+            float radius=targeted ? (target!=null ? target.HitRadius+.3f : .8f) : s.radius>0 ? s.radius : 1;
+            Place(shape,center,Quaternion.identity,new Vector3(2*radius,1,2*radius),tint,0);
+        }
+        if(s.mode=="global" || s.mode=="map") { shape.SetActive(false);Reason="全图敌方英雄"; }
+    }
+    static void Place(GameObject root,Vector3 point,Quaternion rotation,Vector3 scale,Color tint,float angle) {
+        root.SetActive(true);root.transform.SetPositionAndRotation(point+Vector3.up*.2f,rotation);root.transform.localScale=scale;
+        var block=new MaterialPropertyBlock();block.SetColor("_Color",tint);block.SetFloat("_Angle",angle);
+        foreach(var r in root.GetComponentsInChildren<Renderer>()) r.SetPropertyBlock(block);
+    }
+    void Hide() { if(range!=null) range.SetActive(false);if(shape!=null) shape.SetActive(false); }
+    public void Clear() { Retire(range);Retire(shape);range=shape=currentShape=null;manual=false;PreviewValid=false; }
+    static void Retire(GameObject root) { if(root!=null) { root.SetActive(false);Destroy(root); } }
+    void OnDisable() { Clear(); }
+    void OnDestroy() { Clear(); }
+}

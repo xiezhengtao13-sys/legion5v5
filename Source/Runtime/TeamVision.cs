@@ -1,0 +1,156 @@
+using System;
+using System.Linq;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.AI;
+using Kind=CombatUnit.Kind;
+
+// Two independent masks. The camera only consumes team zero's mask.
+// Coordinates are in the same rotated ground plane as BattleMap.Project.
+public sealed partial class TeamVision {
+    [Serializable] internal class Shape {
+        public float x,z,a,b,yaw;public bool circle;public int patch;
+        internal Vector3 Center=>new Vector3(x,.08f,z);
+    }
+    [Serializable] class Data { public float hero,minion,building;public Shape[] regions; }
+    const int Size=464,Half=Size/2;
+    internal const float Reveal=1.6f;
+    readonly Data data=JsonUtility.FromJson<Data>(SightData.Json);
+    readonly CombatDemo game;
+    readonly Quaternion yaw,inv;
+    readonly Vector3 origin=new Vector3(3,0,0);
+    readonly byte[] patches=new byte[Size*Size];
+    readonly byte[][] light={new byte[Size*Size],new byte[Size*Size]};
+    readonly Dictionary<BattleJungle.Camp,float>[] spawn={new Dictionary<BattleJungle.Camp,float>(),new Dictionary<BattleJungle.Camp,float>()};
+    internal float Expected(int side,BattleJungle.Camp camp) {
+        if(Lit(side,camp.center))return camp.spawned ? 0 : camp.readyAt;
+        return spawn[side].TryGetValue(camp,out var time) ? time : 0;
+    }
+    readonly Dictionary<CombatUnit,float> exposed=new Dictionary<CombatUnit,float>();
+    readonly List<CombatUnit> expired=new List<CombatUnit>();
+    internal readonly List<Vector3> hides=new List<Vector3>();
+    public int Volumes=>data.regions.Length;
+    public int Patches=>data.regions.Select(x=>x.patch).Distinct().Count();
+    public int visibleEnemies;
+    float refresh;
+    Color32[] pixels;
+    GameObject overlay;
+    Texture2D texture;
+    Material mat;
+    Mesh mesh;
+    public TeamVision(CombatDemo game) {
+        this.game=game;yaw=Quaternion.Euler(0,game.selection.rig.yaw,0);inv=Quaternion.Inverse(yaw);
+        foreach(var r in data.regions) {
+            float c=Mathf.Cos(r.yaw),s=Mathf.Sin(r.yaw);
+            var center=Local(r.Center);int radius=Mathf.CeilToInt(2*(r.a+r.b))+2;
+            for(int y=Mathf.Max(0,(int)center.z-radius);y<=Mathf.Min(Size-1,(int)center.z+radius);y++)
+            for(int x=Mathf.Max(0,(int)center.x-radius);x<=Mathf.Min(Size-1,(int)center.x+radius);x++) {
+                var d=yaw*new Vector3(x+.5f-center.x,0,y+.5f-center.z)*.5f;
+                if(r.circle ? d.sqrMagnitude<=r.a*r.a : Mathf.Abs(c*d.x-s*d.z)<=r.a && Mathf.Abs(s*d.x+c*d.z)<=r.b)
+                    patches[y*Size+x]=(byte)r.patch;
+            }
+        }
+        foreach(var r in data.regions)
+            if(NavMesh.SamplePosition(r.Center,out var h,2,NavMesh.AllAreas) && Brush(h.position)==r.patch)hides.Add(h.position);
+        foreach(var table in spawn)foreach(var camp in game.jungle.Camps)table[camp]=camp.readyAt;
+        InitEyes();
+        if(!Application.isBatchMode)CreateOverlay();
+        Update(true);
+    }
+    Vector3 Local(Vector3 p)=>inv*(p-origin)*2+new Vector3(Half,0,Half);
+    int Index(Vector3 p) {
+        var v=Local(p);int x=Mathf.FloorToInt(v.x),y=Mathf.FloorToInt(v.z);
+        return x<0 || y<0 || x>=Size || y>=Size ? -1 : y*Size+x;
+    }
+    public int Brush(Vector3 p) {int i=Index(p);return i<0 ? 0 : patches[i];}
+    public bool Lit(int team,Vector3 p) {
+        if(team<0 || team>1)return true;
+        int i=Index(p);return i>=0 && light[team][i]>=128;
+    }
+    public bool Revealed(CombatUnit u)=>exposed.TryGetValue(u,out float until) && until>Time.time;
+    public bool Visible(int team,CombatUnit u) {
+        if(!u)return false;
+        if(u.team==team)return true;
+        if(team>1)return !u.Invisible;
+        if(u.Stasis)return false;
+        if(u.Invisible)return Detected(team,u.transform.position);
+        if(u.kind!=Kind.Hero && u.kind!=Kind.Monster && u.kind!=Kind.Minion)return true;
+        return Lit(team,u.transform.position) || u.team<2 && (Revealed(u) || u.kind==Kind.Hero && Detected(team,u.transform.position));
+    }
+    public void Expose(CombatUnit u,bool force=false) {
+        if(!force && u && !Lit(1-u.team,u.transform.position) && !game.Heroes.Any(a=>a.Unit.team!=u.team && a.Unit.Alive && LegionMatch.Dist(a.transform.position,u.transform.position)<=data.hero && ClearWall(a.transform.position,u.transform.position)))return;
+        if(u && u.team<2 && u.kind==Kind.Hero && u.Alive)exposed[u]=Time.time+Reveal;
+    }
+    void Stamp(byte[] mask,Vector3 p,float range,bool trueSight) {
+        int patch=Brush(p),source=Cell(p);
+        Vector3 center=Local(p);float r=range*2;
+        int x0=Mathf.Max(0,(int)(center.x-r-2)),y0=Mathf.Max(0,(int)(center.z-r-2));
+        int x1=Mathf.Min(Size-1,(int)(center.x+r+2)),y1=Mathf.Min(Size-1,(int)(center.z+r+2));
+        for(int y=y0;y<=y1;y++) {
+            float dz=y+.5f-center.z;
+            for(int x=x0;x<=x1;x++) {
+                int i=y*Size+x;
+                if(mask[i]==255 || !trueSight && patches[i]!=0 && patches[i]!=patch)continue;
+                float dx=x+.5f-center.x;
+                float delta=(r*r-dx*dx-dz*dz)/r;
+                int l=(int)(128+delta*36);
+                if(l<=mask[i])continue;
+                if(Blocked(source,cell[i]) && !(patches[i]!=0 && (trueSight || patches[i]==patch) && ClearWall(p,world[i])))continue;
+                mask[i]=(byte)Math.Min(l,255);
+            }
+        }
+    }
+    public void Update(bool force=false) {
+        if(!force && Time.time<refresh)return;
+        refresh=Time.time+.1f;
+        expired.Clear();
+        foreach(var kv in exposed)if(!kv.Key || !kv.Key.Alive || kv.Value<=Time.time)expired.Add(kv.Key);
+        foreach(var u in expired)exposed.Remove(u);
+        foreach(var map in light)Array.Clear(map,0,map.Length);
+        foreach(var u in game.World.Units) {
+            if(!u.Alive || u.team<0 || u.team>1 || u.IsProjection)continue;
+            bool building=u.kind!=Kind.Hero && u.kind!=Kind.Minion;
+            Stamp(light[u.team],u.transform.position,building ? data.building : u.kind==Kind.Hero ? data.hero : data.minion,building);
+        }
+        UpdateEyes();
+        for(int side=0;side<2;side++)foreach(var camp in game.jungle.Camps)
+            if(Lit(side,camp.center))spawn[side][camp]=camp.spawned ? 0 : camp.readyAt;
+        visibleEnemies=game.Heroes.Count(a=>a.Unit.team==1 && a.Unit.Alive && Visible(0,a.Unit));
+        if(!texture)return;
+        bool trace=game.Legion.developer && game.Legion.trace;
+        int source=Cell(game.Player.transform.position);
+        for(int i=0;i<pixels.Length;i++) {
+            byte alpha=(byte)((255-light[0][i])*(patches[i]>0 ? 165 : 140)/255);
+            if(trace && cell[i]>=0 && source>=0 && Mathf.Abs(cell[i]%200-source%200)<=12 && Mathf.Abs(cell[i]/200-source/200)<=12) {
+                pixels[i]=Blocked(source,cell[i]) ? new Color32(234,84,47,145) : new Color32(27,211,188,42);continue;
+            }
+            pixels[i]=patches[i]>0 ? new Color32(4,29,37,alpha) : new Color32(17,19,17,alpha);
+        }
+        texture.SetPixels32(pixels);texture.Apply(false);
+    }
+    void CreateOverlay() {
+        texture=new Texture2D(Size,Size,TextureFormat.RGBA32,false){filterMode=FilterMode.Bilinear,wrapMode=TextureWrapMode.Clamp};
+        pixels=new Color32[Size*Size];
+        overlay=new GameObject("Shared vision · blue",typeof(MeshFilter),typeof(MeshRenderer));
+        overlay.transform.SetPositionAndRotation(origin,yaw);
+        float r=Size*.5f;
+        mesh=new Mesh {vertices=new[]{new Vector3(-r,0,-r),new Vector3(r,0,-r),new Vector3(r,0,r),new Vector3(-r,0,r)},
+            uv=new[]{new Vector2(-.5f,-.5f),new Vector2(1.5f,-.5f),new Vector2(1.5f,1.5f),new Vector2(-.5f,1.5f)},triangles=new[]{0,2,1,0,3,2}};
+        overlay.GetComponent<MeshFilter>().sharedMesh=mesh;
+        mat=new Material(Shader.Find("PC Demo/Transparent Effect")){mainTexture=texture,renderQueue=3980};
+        mat.SetFloat("_ZTest",8);mat.SetFloat("_UseVertexColor",0);
+        overlay.GetComponent<MeshRenderer>().sharedMaterial=mat;
+    }
+    public void Mini(Rect rect) {
+        if(!texture)return;
+        float side=308f/Size,start=(1-side)*.5f;
+        GUI.color=Color.white;GUI.DrawTextureWithTexCoords(rect,texture,new Rect(start,start,side,side),true);
+    }
+    public void Dispose() {
+        DisposeEyes();
+        if(overlay) {overlay.SetActive(false);UnityEngine.Object.Destroy(overlay);}
+        if(texture)UnityEngine.Object.Destroy(texture);
+        if(mesh)UnityEngine.Object.Destroy(mesh);
+        if(mat)UnityEngine.Object.Destroy(mat);
+    }
+}
