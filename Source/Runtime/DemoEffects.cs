@@ -20,7 +20,7 @@ public sealed class DemoEffects : MonoBehaviour
     public int Impacts { get; private set; }
     public int ActiveCount { get { return instances.Count(x=>x.root!=null && x.root.activeSelf); } }
     internal TeamVision sight;
-    class Instance { public Renderer[] fogParts; public GameObject root,visual; public float expires; }
+    class Instance { public CombatUnit attached; public bool? hidden; public Renderer[] fogParts; public GameObject root,visual; public float expires; }
     readonly List<Instance> instances=new List<Instance>();
     public GameObject Play(Spec spec,Vector3 position,Quaternion rotation,Transform anchor=null,float duration=-1,bool sustain=false)
     {
@@ -34,6 +34,8 @@ public sealed class DemoEffects : MonoBehaviour
         if(blade) root.transform.SetLocalPositionAndRotation(Vector3.zero,Quaternion.identity);
         else root.transform.SetPositionAndRotation(position,rotation);
         var visual=Instantiate(spec.prefab,root.transform,false);visual.transform.localScale*=spec.scale;
+        var attached=anchor ? anchor.GetComponentInParent<CombatUnit>() : null;
+        if(attached)attached.DirtyRenderers();
         // Some native effects were stored inactive until the original client spawned them.
         if(!visual.activeSelf) visual.SetActive(true);
         if(calibration) calibration.Apply(spec.id,visual.transform);
@@ -43,6 +45,13 @@ public sealed class DemoEffects : MonoBehaviour
         }
         foreach(var system in visual.GetComponentsInChildren<ParticleSystem>(true)) {
             var main=system.main;main.stopAction=ParticleSystemStopAction.None;
+#if UNITY_WEBGL
+            if(WebPilot.Economy && main.maxParticles>24) {
+                main.maxParticles=Mathf.Clamp(main.maxParticles*2/3,24,96);
+                var emissionBudget=system.emission;
+                emissionBudget.rateOverTimeMultiplier*=.72f;
+            }
+#endif
             if(spec.id=="900_56" && !PreviewBladeMesh && system.name=="p_flare03_6") {
                 system.Stop(false,ParticleSystemStopBehavior.StopEmittingAndClear);
                 var emission=system.emission;emission.enabled=false;
@@ -53,7 +62,7 @@ public sealed class DemoEffects : MonoBehaviour
         }
         foreach(var trail in visual.GetComponentsInChildren<TrailRenderer>(true)) { trail.autodestruct=false;trail.Clear();trail.emitting=true; }
         foreach(var animation in visual.GetComponentsInChildren<Animation>(true)) if(animation.clip!=null) animation.Play(animation.clip.name);
-        instances.Add(new Instance { fogParts=sight!=null && !Application.isBatchMode ? visual.GetComponentsInChildren<Renderer>(true) : null,root=root,visual=visual,expires=Time.time+(duration<0 ? spec.duration : duration) });Spawned++;return root;
+        instances.Add(new Instance { attached=attached,fogParts=sight!=null && !Application.isBatchMode ? visual.GetComponentsInChildren<Renderer>(true) : null,root=root,visual=visual,expires=Time.time+(duration<0 ? spec.duration : duration) });Spawned++;return root;
     }
     public GameObject OnUnit(Spec spec,CombatUnit unit,float duration=-1,bool sustain=false)
     {
@@ -80,7 +89,9 @@ public sealed class DemoEffects : MonoBehaviour
             else if(item.visual!=null) {
                 item.visual.transform.localPosition=Vector3.zero;
                 if(item.fogParts!=null && sight!=null) {
-                    bool hide=!sight.Lit(0,item.root.transform.position);
+                    bool hide=!sight.Lit(0,item.root.transform.position) || (item.attached && !sight.Visible(0,item.attached));
+                    if(item.hidden==hide && !item.attached)continue;
+                    item.hidden=hide;
                     foreach(var r in item.fogParts)if(r)r.forceRenderingOff=hide;
                 }
             }

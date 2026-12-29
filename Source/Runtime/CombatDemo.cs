@@ -310,7 +310,8 @@ public sealed class CombatDemo : MonoBehaviour
         }
         if(structures!=null && structures.MatchEnded) { ClearProjectiles();return; }
         Legion?.Tick();
-        foreach(var actor in Heroes.ToArray()) if(actor!=null) actor.Tick();
+        activeHeroes.Clear();activeHeroes.AddRange(Heroes);
+        foreach(var actor in activeHeroes) if(actor!=null) actor.Tick();
         if(structures!=null) { structures.Tick();foreach(var enemy in Enemies) TickUnit(enemy); }
         else { foreach(var enemy in Enemies) TickUnit(enemy); TickUnit(Ally); }
         TickProjectiles();
@@ -388,6 +389,7 @@ public sealed class CombatDemo : MonoBehaviour
     void Impact(CombatUnit source,CombatUnit target) {
         if(effects!=null) effects.Impact(source.kind==CombatUnit.Kind.Tower ? effects.towerImpact : source.actor!=null ? source.actor.Loadout.impact : null,target);
     }
+    readonly List<HeroActor> activeHeroes=new List<HeroActor>(12);
     readonly List<Projectile> activeShots=new List<Projectile>();
     void TickProjectiles()
     {

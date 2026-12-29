@@ -11,7 +11,11 @@ def package(source, docs):
     loader,=source.glob('*.loader.js')
     prefix=loader.name.removesuffix('.loader.js')
     js=loader.read_bytes()
-    info={'bytes':0,'loader':'loader-'+digest(js)[:16]+'.js'}
+    # Supply the already verified, uncompressed ArrayBuffer once. Avoid a Blob and a second fetch.
+    hook=b'p(n="dataUrl"),e=c.fetchWithProgress'
+    if js.count(hook)!=1: raise RuntimeError("Review Unity loader integration for this editor version")
+    js=js.replace(hook,b'p(n="dataUrl"),e=c.takeVerifiedData||c.fetchWithProgress')
+    info={'format':3,'bytes':0,'loader':'loader-'+digest(js)[:16]+'.js'}
     (dest/info['loader']).write_bytes(js)
     for key,ext,mime in [('code','.wasm','application/wasm'),('framework','.framework.js','application/javascript'),('data','.data','application/octet-stream')]:
         data=(source/(prefix+ext)).read_bytes()

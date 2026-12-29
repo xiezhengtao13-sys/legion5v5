@@ -11,8 +11,13 @@ public sealed partial class LegionMatch {
     static void Box(Rect r,Color edge) {
         Fill(r,edge);Fill(new Rect(r.x+1,r.y+1,r.width-2,r.height-2),ink);
     }
+    static readonly System.Collections.Generic.Dictionary<int,GUIStyle> textStyles=new System.Collections.Generic.Dictionary<int,GUIStyle>();
     static void Text(Rect r,string text,int size,Color c,TextAnchor align=TextAnchor.MiddleCenter) {
-        var style=new GUIStyle(GUI.skin.label){fontSize=size,alignment=align,wordWrap=false,clipping=TextClipping.Clip};
+        int key=size*16+(int)align;
+        if(!textStyles.TryGetValue(key,out var style)) {
+            style=new GUIStyle(GUI.skin.label){fontSize=size,alignment=align,wordWrap=false,clipping=TextClipping.Clip};
+            textStyles[key]=style;
+        }
         style.normal.textColor=c;
         GUI.Label(r,text,style);
     }

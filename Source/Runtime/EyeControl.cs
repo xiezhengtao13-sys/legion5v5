@@ -16,8 +16,8 @@ public sealed partial class TeamVision {
         using(var output=new MemoryStream()) {zip.CopyTo(output);return output.ToArray();}
     }
     static readonly byte[] blocked=Inflate(EyeData.Visibility),walls=Inflate(EyeData.Walls);
-    readonly int[] cell=new int[Size*Size];
-    readonly Vector3[] world=new Vector3[Size*Size];
+    readonly short[] cell=new short[Size*Size];
+    Vector3 GroundCell(int i)=>origin+yaw*new Vector3(i%Size+.5f-Half,0,i/Size+.5f-Half)*.5f;
     internal static int Cell(Vector3 p) {
         int x=Mathf.FloorToInt(p.x)+100,z=Mathf.FloorToInt(p.z)+80;
         return x<0 || x>=200 || z<0 || z>=160 ? -1 : z*200+x;
@@ -75,8 +75,7 @@ public sealed partial class TeamVision {
     Mesh eyeMesh;Texture2D eyeTexture;Material eyeMaterial;
     void InitEyes() {
         for(int i=0;i<cell.Length;i++) {
-            world[i]=origin+yaw*new Vector3(i%Size+.5f-Half,0,i/Size+.5f-Half)*.5f;
-            cell[i]=Cell(world[i]);
+            cell[i]=(short)Cell(GroundCell(i));
         }
         foreach(var x in game.structures.Units)if(x.kind==Kind.Tower || x.kind==Kind.Fountain)towers.Add(x);
         foreach(var a in game.Heroes)bags.Add(a,new Pouch());
@@ -85,7 +84,7 @@ public sealed partial class TeamVision {
         eyeMesh=new Mesh {vertices=art.vertices,uv=art.uv,triangles=art.triangles};
         eyeMesh.RecalculateBounds();
         eyeTexture=new Texture2D(128,256,TextureFormat.RGBA32,false);
-        eyeTexture.LoadRawTextureData(Inflate(EyeData.Pixels));eyeTexture.Apply();
+        eyeTexture.LoadRawTextureData(Inflate(EyeData.Pixels));eyeTexture.Apply(false,true);
         eyeMaterial=new Material(Shader.Find("PC Demo/Transparent Effect")){mainTexture=eyeTexture};
         eyeMaterial.SetFloat("_UseVertexColor",0);
     }

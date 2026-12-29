@@ -95,10 +95,31 @@ public sealed partial class TeamVision {
                 float delta=(r*r-dx*dx-dz*dz)/r;
                 int l=(int)(128+delta*36);
                 if(l<=mask[i])continue;
-                if(Blocked(source,cell[i]) && !(patches[i]!=0 && (trueSight || patches[i]==patch) && ClearWall(p,world[i])))continue;
+                if(Blocked(source,cell[i]) && !(patches[i]!=0 && (trueSight || patches[i]==patch) && ClearWall(p,GroundCell(i))))continue;
                 mask[i]=(byte)Math.Min(l,255);
             }
         }
+    }
+    // Structure footprints remain fixed until death, revival or a position change.
+    readonly byte[][] fixedLight={new byte[Size*Size],new byte[Size*Size]};
+    readonly Dictionary<CombatUnit,Vector3> emitters=new Dictionary<CombatUnit,Vector3>();
+    void RestoreStructures() {
+        bool rebuild=false;int live=0;
+        foreach(var u in game.structures.Units) {
+            if(!u || !u.Alive || u.team<0 || u.team>1 || u.kind==Kind.Minion || u.kind==Kind.Hero || u.IsProjection)continue;
+            live++;
+            if(!emitters.TryGetValue(u,out var saved) || saved!=u.transform.position)rebuild=true;
+        }
+        if(rebuild || live!=emitters.Count){
+            emitters.Clear();
+            foreach(var m in fixedLight)Array.Clear(m,0,m.Length);
+            foreach(var u in game.structures.Units) {
+                if(!u || !u.Alive || u.team<0 || u.team>1 || u.kind==Kind.Minion || u.kind==Kind.Hero || u.IsProjection)continue;
+                var pos=u.transform.position;
+                emitters[u]=pos;Stamp(fixedLight[u.team],pos,data.building,true);
+            }
+        }
+        for(int k=0;k<2;k++)Buffer.BlockCopy(fixedLight[k],0,light[k],0,light[k].Length);
     }
     public void Update(bool force=false) {
         if(!force && Time.time<refresh)return;
@@ -106,10 +127,11 @@ public sealed partial class TeamVision {
         expired.Clear();
         foreach(var kv in exposed)if(!kv.Key || !kv.Key.Alive || kv.Value<=Time.time)expired.Add(kv.Key);
         foreach(var u in expired)exposed.Remove(u);
-        foreach(var map in light)Array.Clear(map,0,map.Length);
+        RestoreStructures();
         foreach(var u in game.World.Units) {
             if(!u.Alive || u.team<0 || u.team>1 || u.IsProjection)continue;
             bool building=u.kind!=Kind.Hero && u.kind!=Kind.Minion;
+            if(building && emitters.ContainsKey(u))continue;
             Stamp(light[u.team],u.transform.position,building ? data.building : u.kind==Kind.Hero ? data.hero : data.minion,building);
         }
         UpdateEyes();
@@ -119,18 +141,24 @@ public sealed partial class TeamVision {
         if(!texture)return;
         bool trace=game.Legion.developer && game.Legion.trace;
         int source=Cell(game.Player.transform.position);
-        for(int i=0;i<pixels.Length;i++) {
+        int stride=Size/texture.width;
+        for(int j=0;j<pixels.Length;j++) {
+            int i=stride==1 ? j : ((j/texture.width)*Size+j%texture.width)*stride;
             byte alpha=(byte)((255-light[0][i])*(patches[i]>0 ? 165 : 140)/255);
             if(trace && cell[i]>=0 && source>=0 && Mathf.Abs(cell[i]%200-source%200)<=12 && Mathf.Abs(cell[i]/200-source/200)<=12) {
-                pixels[i]=Blocked(source,cell[i]) ? new Color32(234,84,47,145) : new Color32(27,211,188,42);continue;
+                pixels[j]=Blocked(source,cell[i]) ? new Color32(234,84,47,145) : new Color32(27,211,188,42);continue;
             }
-            pixels[i]=patches[i]>0 ? new Color32(4,29,37,alpha) : new Color32(17,19,17,alpha);
+            pixels[j]=patches[i]>0 ? new Color32(4,29,37,alpha) : new Color32(17,19,17,alpha);
         }
         texture.SetPixels32(pixels);texture.Apply(false);
     }
     void CreateOverlay() {
-        texture=new Texture2D(Size,Size,TextureFormat.RGBA32,false){filterMode=FilterMode.Bilinear,wrapMode=TextureWrapMode.Clamp};
-        pixels=new Color32[Size*Size];
+        int edge=Size;
+#if UNITY_WEBGL
+        if(WebPilot.Economy)edge=Size/2;
+#endif
+        texture=new Texture2D(edge,edge,TextureFormat.RGBA32,false){filterMode=FilterMode.Bilinear,wrapMode=TextureWrapMode.Clamp};
+        pixels=new Color32[edge*edge];
         overlay=new GameObject("Shared vision · blue",typeof(MeshFilter),typeof(MeshRenderer));
         overlay.transform.SetPositionAndRotation(origin,yaw);
         float r=Size*.5f;

@@ -79,3 +79,65 @@ body:has(#stage.expanded){overflow:hidden}
   .touchMode .p2{right:4%;bottom:57%}
   .touchMode #hint{font-size:2.9cqw;top:3%;max-width:70%;left:30%}
 }
+
+/* Battle feedback stays clear of taps and system gesture areas. */
+#surface,#pad{isolation:isolate}
+#meter{padding:0!important;font:600 14px system-ui;min-width:62px;text-align:left;font-variant-numeric:tabular-nums}
+#meter[aria-pressed=true]{color:var(--mint)}
+#stats{position:absolute;left:50%;top:11%;transform:translateX(-50%);white-space:nowrap;pointer-events:none;font:500 clamp(10px,1.5cqw,15px) system-ui;color:#b4eddf;padding:3px 9px;border-radius:3px;background:#05171edf;font-variant-numeric:tabular-nums}
+#stick b,#aim i{will-change:transform}
+#stick.moving{box-shadow:inset 0 0 20px #4fc9b348;border-color:#b5faeb}
+#pad .spell{font-variant-numeric:tabular-nums}
+.spell:after{content:"";position:absolute;inset:-2px;border-radius:50%;pointer-events:none;background:conic-gradient(#ffce79 var(--cd,0deg),transparent 0);mask:radial-gradient(farthest-side,transparent calc(100% - 4px),#000 0)}
+#pad .spell.pressed{outline-color:#afffeb}
+#aim {backdrop-filter:none;z-index:4}
+#aim i{z-index:1}
+#aim b{position:absolute;top:calc(50% - 1px);left:50%;height:2px;width:50%;transform-origin:left center;background:#cffff6}
+#aim.cancel,#aim.invalid{border-color:#ff977a}
+#hint.warn{color:#ffb49c;border-color:#ec846c}
+#cancelTarget{position:absolute;left:64%;top:50%;width:10%;aspect-ratio:1;border-radius:50%;display:grid;place-items:center;background:#451d23cf;color:#ffd7c8;border:1.5px solid #ff907f;font-size:2.3cqw;z-index:6;pointer-events:none}
+#cancelTarget.hot{color:white;background:#b72b30eb;transform:scale(1.12)}
+#hint{max-width:48%;top:19%;z-index:7;pointer-events:none}
+#touchTip{line-height:1.65}
+#pad .plus{z-index:2}
+#stage:is(:fullscreen,.expanded){box-sizing:border-box;padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
+#stage:is(:fullscreen,.expanded) #surface{width:min(100%,177.7778dvh)}
+#stage:is(:fullscreen,.expanded) #exit{bottom:env(safe-area-inset-bottom);min-height:26px}
+@media(max-width:850px){
+  #meter{min-width:54px;font-size:12px}
+  .bar .actions{gap:clamp(1px,1vw,8px)}
+  .bar .actions button{min-height:38px}
+  .bar{padding-inline:max(10px,env(safe-area-inset-left)) max(10px,env(safe-area-inset-right))}
+  footer a{white-space:nowrap}
+}
+@media(orientation:portrait) and (max-width:700px){
+  .touchMode #cancelTarget{width:13%;left:43%;top:23%;font-size:3.3cqw}
+  .touchMode #hint{max-width:70%;top:3%}
+  .touchMode #pad .plus{width:60%;font-size:5cqw}
+  .touchMode #pad .p1 .plus{top:-32%;left:-30%}
+  .touchMode #pad .p2 .plus{top:-37%;left:-27%}
+  .touchMode #stage:is(:fullscreen,.expanded) #surface{transform:translateY(-22vw)}
+  .touchMode #stage:is(:fullscreen,.expanded) #exit{bottom:auto;top:-32px}
+  #stats{font-size:9px;padding:1px 6px}
+}
+@media(orientation:landscape) and (max-height:550px){
+  .touchMode #stage:not(.playing){max-width:min(100vw,148dvh);margin:auto}
+  .touchMode #stage:not(.playing) .desc{display:none}
+  .touchMode header{height:42px}
+  .touchMode #stage:not(.playing) h1{font-size:clamp(25px,8dvh,46px)}
+  .touchMode #stage:not(.playing) h2{font-size:14px;margin-bottom:2%}
+  .touchMode #stage:not(.playing) .intro{padding:1% 6%}
+  #stage.playing #exit{font-size:10px}
+}
+
+#stage{grid-template-columns:minmax(0,1fr)}
+@media(orientation:landscape) and (max-height:550px){
+  .touchMode{max-width:100%;min-width:0;width:100%}
+  .touchMode .bar .fade{display:none}
+  .touchMode #stage.playing:not(:fullscreen):not(.expanded){max-width:100%}
+}
+@media(max-width:355px){
+  .bar .actions button{padding-inline:3px}
+  .bar .actions{gap:0}
+  footer{font-size:11px}
+}

@@ -10,15 +10,23 @@ public sealed class SkillAimPreview : MonoBehaviour
     public string Reason { get; private set; }
     public int VisibleCount { get { return (range!=null && range.activeSelf ? 1 : 0)+(shape!=null && shape.activeSelf ? 1 : 0); } }
     GameObject range,shape;GameObject currentShape;
+    int touchSlot=-1;
+    MaterialPropertyBlock block;
+    readonly System.Collections.Generic.List<Renderer> parts=new System.Collections.Generic.List<Renderer>();
+    public void TouchPoint(int slot,Vector3 point,CombatUnit target) {
+        touchSlot=slot;SetPoint(point,target);
+    }
+    public void EndTouch() {if(touchSlot<0)return;touchSlot=-1;manual=false;testTarget=null;Hide();}
     bool manual;Vector3 testPoint;CombatUnit testTarget;
     static readonly Color ready=new Color(.5f,.95f,1,.75f),blocked=new Color(1,.32f,.22f,.75f);
     public void SetPoint(Vector3 point,CombatUnit target=null) { manual=true;testPoint=point;testTarget=target; }
     void LateUpdate() {
-        if(combat==null || combat.skills==null || !combat.RoundActive || combat.selection.MenuOpen || !combat.Player.Alive || combat.structures.MatchEnded || combat.skills.ArmedSlot<0) { Clear();return; }
+        if(combat==null || combat.skills==null || !combat.RoundActive || combat.selection.MenuOpen || !combat.Player.Alive || combat.structures.MatchEnded || combat.Paused) { Clear();return; }
+        if(touchSlot<0 && combat.skills.ArmedSlot<0){if(manual)Clear();else Hide();return;}
         Vector3 point;CombatUnit target;
         if(manual) { point=testPoint;target=testTarget; }
         else { if(!combat.selection.rig.ProjectGround(Input.mousePosition,combat.demo.spawn.y,out point)) { Hide();return; }target=combat.Pick(Input.mousePosition); }
-        Render(combat.skills.ArmedSlot,point,target);
+        Render(touchSlot>=0 ? touchSlot : combat.skills.ArmedSlot,point,target);
     }
     public void Render(int slot,Vector3 point,CombatUnit selected=null) {
         var actor=combat.Player.actor;var s=actor.Skills.CurrentSkill(slot);var origin=actor.Unit.transform.position;
@@ -35,7 +43,7 @@ public sealed class SkillAimPreview : MonoBehaviour
         var prefab=line ? linePrefab : cone ? conePrefab : circlePrefab;
         if(currentShape!=prefab) { Retire(shape);shape=null;currentShape=prefab; }
         if(shape==null) shape=Instantiate(prefab);
-        var rotation=Quaternion.LookRotation(direction);
+        var rotation=Quaternion.LookRotation(direction.sqrMagnitude>.0001f ? direction : actor.Unit.transform.forward);
         if(line) Place(shape,origin,rotation,new Vector3(s.width,1,s.mode=="charge" || s.mode=="dash" ? Vector3.Distance(origin,destination) : s.range),tint,0);
         else if(cone) Place(shape,origin,rotation,new Vector3(s.range,1,s.range),tint,s.angle);
         else {
@@ -45,13 +53,14 @@ public sealed class SkillAimPreview : MonoBehaviour
         }
         if(s.mode=="global" || s.mode=="map") { shape.SetActive(false);Reason="全图敌方英雄"; }
     }
-    static void Place(GameObject root,Vector3 point,Quaternion rotation,Vector3 scale,Color tint,float angle) {
+    void Place(GameObject root,Vector3 point,Quaternion rotation,Vector3 scale,Color tint,float angle) {
         root.SetActive(true);root.transform.SetPositionAndRotation(point+Vector3.up*.2f,rotation);root.transform.localScale=scale;
-        var block=new MaterialPropertyBlock();block.SetColor("_Color",tint);block.SetFloat("_Angle",angle);
-        foreach(var r in root.GetComponentsInChildren<Renderer>()) r.SetPropertyBlock(block);
+        if(block==null)block=new MaterialPropertyBlock();block.SetColor("_Color",tint);block.SetFloat("_Angle",angle);
+        root.GetComponentsInChildren<Renderer>(false,parts);
+        foreach(var r in parts) r.SetPropertyBlock(block);
     }
     void Hide() { if(range!=null) range.SetActive(false);if(shape!=null) shape.SetActive(false); }
-    public void Clear() { Retire(range);Retire(shape);range=shape=currentShape=null;manual=false;PreviewValid=false; }
+    public void Clear() { touchSlot=-1;testTarget=null;Retire(range);Retire(shape);range=shape=currentShape=null;manual=false;PreviewValid=false; }
     static void Retire(GameObject root) { if(root!=null) { root.SetActive(false);Destroy(root); } }
     void OnDisable() { Clear(); }
     void OnDestroy() { Clear(); }

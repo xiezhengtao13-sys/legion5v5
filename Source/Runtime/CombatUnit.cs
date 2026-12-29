@@ -56,10 +56,17 @@ public sealed partial class CombatUnit : MonoBehaviour
     public float attackKey;
     public bool Alive { get { return health>0; } }
     public bool WindingUp { get { return pendingTarget!=null; } }
+    Transform turretMuzzle;
+    bool turretChecked;
     public Vector3 ShotOrigin {
         get {
             if(kind==Kind.Tower && visual!=null) {
-                foreach(var t in visual.GetComponentsInChildren<Transform>(true)) if(t.name=="Dummy_attack1") return t.position;
+                if(!turretChecked) {
+                    turretChecked=true;
+                    foreach(var t in visual.GetComponentsInChildren<Transform>(true))
+                        if(t.name=="Dummy_attack1"){turretMuzzle=t;break;}
+                }
+                if(turretMuzzle)return turretMuzzle.position;
             }
             return transform.position+Vector3.up*aimHeight;
         }
@@ -86,8 +93,9 @@ public sealed partial class CombatUnit : MonoBehaviour
     public bool Pose(string name,bool loop,bool restart=false)
     {
         if(actor && actor.Skills) name=actor.Skills.PoseAlias(name);
-        if(animationPlayer==null || animationPlayer[name]==null) return false;
+        if(animationPlayer==null)return false;
         if(motion==name && !restart) return true;
+        if(animationPlayer[name]==null)return false;
         animationPlayer[name].wrapMode=loop ? WrapMode.Loop : WrapMode.ClampForever;
         if(restart) animationPlayer[name].time=0;
         animationPlayer.CrossFade(name,.08f); motion=name; return true;
@@ -142,14 +150,20 @@ public sealed partial class CombatUnit : MonoBehaviour
     void OnDestroy() { if(owner!=null) owner.World.Remove(this); }
 
     readonly System.Collections.Generic.List<Renderer> fogParts=new System.Collections.Generic.List<Renderer>();
-    bool fogHidden;
+    bool fogHidden,partsDirty=true;
+    GameObject lastVisual;
+    public void DirtyRenderers(){partsDirty=true;}
+    void OnTransformChildrenChanged(){partsDirty=true;}
     void LateUpdate()
     {
         if(owner && team!=0 && !Application.isBatchMode) {
             bool hide=owner.Sight!=null && !owner.Seen(0,this);
-            if(hide || fogHidden) {
-                GetComponentsInChildren<Renderer>(true,fogParts);
-                foreach(var r in fogParts)r.forceRenderingOff=hide;
+            if(hide!=fogHidden || partsDirty || lastVisual!=visual) {
+                if(partsDirty || lastVisual!=visual) {
+                    GetComponentsInChildren<Renderer>(true,fogParts);
+                    partsDirty=false;lastVisual=visual;
+                }
+                foreach(var r in fogParts)if(r)r.forceRenderingOff=hide;
                 if(ring)ring.forceRenderingOff=hide;
             }
             fogHidden=hide;

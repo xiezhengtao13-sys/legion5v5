@@ -1,58 +1,90 @@
 "use strict";
 (()=>{
-  const pad=el("pad"),stick=el("stick"),aim=el("aim"),hint=el("hint");
+  const pad=el("pad"),stick=el("stick"),aim=el("aim"),hint=el("hint"),cancel=el("cancelTarget");
   let enabled=storage.read("touch",handheld?"1":"0")==="1",active=false;
-  const padButtons=Array.from("QWE",(letter,i)=>{
+  const powers=Array.from("QWE",(letter,i)=>{
     const box=document.createElement("div");box.className="power p"+i;
     box.innerHTML='<button class="spell"><b>'+letter+'</b><span></span><small></small></button><button class="plus" hidden>+</button>';
     el("skills").append(box);
     const btn=box.firstElementChild,plus=box.lastElementChild;
     plus.setAttribute("aria-label","升级 "+letter);
-    plus.onclick=()=>send("plus,"+i);
-    return {btn,plus,box,letter};
+    plus.onclick=()=>{if(active)send("plus,"+i)};
+    return {btn,plus,box,letter,full:0,name:""};
   });
-  let walk,spell,repeat,attackId,walkFrame=0;
+  let walk=null,spell=null,repeat=0,attackId=null,queued=0;
   function stopWalk(){
-    cancelAnimationFrame(walkFrame);walkFrame=0;walk=null;
-    stick.firstElementChild.style.transform="";
-    send("reset");
+    if(walk)send("reset");
+    walk=null;stick.firstElementChild.style.transform="";
+    stick.classList.remove("moving");
   }
-  function stopAttack(){clearInterval(repeat);attackId=null;el("attack").classList.remove("pressed")}
-  function stopAim(){
-    if(spell)spell.btn.classList.remove("pressed");
-    spell=null;aim.hidden=true;hint.hidden=true;
+  function stopAttack(){
+    clearInterval(repeat);attackId=null;
+    el("attack").classList.remove("pressed");
   }
-  function reset(){stopWalk();stopAttack();stopAim()}
+  function stopAim(abort=true){
+    if(spell){
+      spell.btn.classList.remove("pressed");
+      if(abort)send("cancel");
+    }
+    spell=null;aim.hidden=hint.hidden=cancel.hidden=true;
+  }
+  function reset(){
+    cancelAnimationFrame(queued);queued=0;
+    stopAttack();stopAim();stopWalk();send("reset");
+  }
   function sync(){
     document.body.classList.toggle("touchMode",enabled);
     el("touch").setAttribute("aria-pressed",enabled);
-    el("touch").textContent=enabled?"触控 ✓":"触控";
-    el("touchTip").hidden=!enabled;
+    el("touch").textContent=enabled?"触控 ✓":"触控";el("touchTip").hidden=!enabled;
     if(window.sceneReady){send("touch,"+Number(enabled));applyQuality()}
     if(!enabled){active=false;pad.hidden=true;reset()}
   }
   window.syncControls=sync;
   el("touch").onclick=()=>{enabled=!enabled;storage.put("touch",Number(enabled));sync()};
   sync();
-  window.LegionReceive=raw=>{
+  function guidance(){
+    if(!spell)return;
+    const {dx,dy,target,valid}=spell;
+    const text=spell.cancel?"松手取消":(target?"锁定 · "+target:!dx&&!dy?"松开自动施放":"松开施放 · 拖到红区取消");
+    hint.textContent=valid===false&&!spell.cancel?"当前无法施放":text;
+    hint.classList.toggle("warn",spell.cancel||valid===false);
+    aim.classList.toggle("invalid",valid===false);
+  }
+  window.LegionReceive=(raw,heap)=>{
     const state=JSON.parse(raw);
     if(!window.sceneReady){window.sceneReady=true;queueMicrotask(sync)}
+    sampleQuality(state,heap);
     const visible=state.battle&&enabled;
-    if(!visible||!state.alive){if(active)reset()}
-    active=visible&&state.alive;pad.hidden=!visible;
+    if(active&&(!visible||!state.alive))reset();
+    active=visible&&state.alive;
+    if(pad.hidden===visible)pad.hidden=!visible;
     if(!visible)return;
     pad.classList.toggle("down",!active);
-    if(!spell){hint.hidden=!state.note;hint.textContent=(state.note||"").replace("请将鼠标指向敌方英雄、小兵或野怪。","请靠近可见敌人，或拖动技能瞄准")}
-    padButtons.forEach(({btn,plus,box,letter},i)=>{
-      const cd=state.cooldown[i];
-      const name=state.skill[i]||letter;
-      const line=cd>0?(cd/10).toFixed(1):cd<0?(-cd)+"级":name.slice(0,4);
+    if(spell&&state.aiming){
+      spell.target=state.target;spell.valid=state.valid;guidance();
+    }else if(!spell){
+      hint.hidden=!state.note;
+      if(state.note){
+        hint.classList.remove("warn");
+        hint.textContent=state.note.replace("请将鼠标指向敌方英雄、小兵或野怪。","请靠近可见敌人，或拖动技能瞄准");
+      }
+    }
+    powers.forEach((power,i)=>{
+      const {btn,plus,box,letter}=power;
+      const cd=state.cooldown[i],noMana=!!state.cost?.[i];
+      const name=(state.skill[i]||letter).split("/")[0];
+      const line=cd>0?(cd/10).toFixed(1):cd<0?(-cd)+"级":noMana?"资源不足":name.slice(0,4);
       if(btn.children[1].textContent!==line)btn.children[1].textContent=line;
       const level="Lv."+state.rank[i];
       if(btn.children[2].textContent!==level)btn.children[2].textContent=level;
-      btn.setAttribute("aria-label",letter+" "+name);
-      box.classList.toggle("cool",cd!==0);
-      plus.hidden=!state.plus[i];
+      if(name!==power.name){btn.setAttribute("aria-label",letter+" "+name);power.name=name;power.full=0}
+      power.full=cd>0?Math.max(cd,power.full):0;
+      if(cd!==power.last){
+        power.last=cd;
+        btn.style.setProperty("--cd",cd>0?Math.round(360*cd/power.full)+"deg":"0deg");
+      }
+      box.classList.toggle("cool",cd!==0||noMana);
+      if(plus.hidden===state.plus[i])plus.hidden=!state.plus[i];
     });
   };
   function bind(node,start,move,end){
@@ -61,62 +93,85 @@
       e.preventDefault();e.stopPropagation();
       node.setPointerCapture(e.pointerId);start(e);
     });
-    node.addEventListener("pointermove",e=>{
-      if(node.hasPointerCapture(e.pointerId))move(e);
-    });
+    node.addEventListener("pointermove",e=>{if(node.hasPointerCapture(e.pointerId))move(e)});
     node.addEventListener("pointerup",e=>end(e,false));
-    for(const type of ["pointercancel","lostpointercapture"])
-      node.addEventListener(type,e=>end(e,true));
+    for(const type of ["pointercancel","lostpointercapture"])node.addEventListener(type,e=>end(e,true));
   }
-  const clamp=(x,y,r)=>Math.min(1,r/(Math.hypot(x,y)||1));
-  const command=(action,i,x,y)=>send([action,i,Math.round(x*1000),Math.round(-y*1000)].join(","));
-  function steer(e){
-    if(walk?.id!==e.pointerId)return;
-    const {x,y,r}=walk,dx=e.clientX-x,dy=e.clientY-y,k=clamp(dx,dy,r);
-    walk.dx=dx*k/r;walk.dy=dy*k/r;
-    stick.firstElementChild.style.transform="translate("+dx*k+"px,"+dy*k+"px)";
-    if(!walkFrame)walkFrame=requestAnimationFrame(()=>{
-      walkFrame=0;
-      if(walk)command("walk",0,walk.dx,walk.dy);
+  // Keep visual movement continuous but send only the latest input vector per frame.
+  function emit(control,kind,slot,force=false){
+    const x=Math.round(control.dx*1000),y=Math.round(-control.dy*1000);
+    if(!force&&control.xSent!==undefined&&Math.abs(control.xSent-x)+Math.abs(control.ySent-y)<16&&
+       (x!==0||y!==0||(!control.xSent&&!control.ySent)))return;
+    control.xSent=x;control.ySent=y;
+    send([kind,slot,x,y].join(","));
+  }
+  function schedule(){
+    if(!queued)queued=requestAnimationFrame(()=>{
+      queued=0;
+      if(active&&walk)emit(walk,"walk",0);
+      if(active&&spell&&!spell.cancel)emit(spell,"aim",spell.slot);
     });
+  }
+  function steer(e,first=false){
+    if(walk?.id!==e.pointerId)return;
+    const dx=e.clientX-walk.x,dy=e.clientY-walk.y,d=Math.hypot(dx,dy);
+    const k=d<walk.r*.105?0:Math.min(1,walk.r/d);
+    walk.dx=dx*k/walk.r;walk.dy=dy*k/walk.r;
+    stick.firstElementChild.style.transform="translate3d("+dx*k+"px,"+dy*k+"px,0)";
+    if(first)emit(walk,"walk",0,true);else schedule();
   }
   bind(stick,e=>{
     if(walk)return;
     const b=stick.getBoundingClientRect();
     walk={id:e.pointerId,x:b.left+b.width/2,y:b.top+b.height/2,r:b.width*.36};
-    steer(e);
+    stick.classList.add("moving");steer(e,true);
   },steer,e=>{if(walk?.id===e.pointerId)stopWalk()});
   el("halt").onclick=()=>{reset();send("stop")};
   bind(el("attack"),e=>{
-    if(attackId!=null)return;
+    if(attackId!=null||spell)return;
     attackId=e.pointerId;el("attack").classList.add("pressed");
-    send("attack");repeat=setInterval(()=>{if(active&&!spell)send("attack")},470);
+    send("attack");repeat=setInterval(()=>{if(active&&!spell)send("attack")},440);
   },()=>{},e=>{if(e.pointerId===attackId)stopAttack()});
-  function point(e){
+  function point(e,final=false){
     if(spell?.id!==e.pointerId)return;
-    const {x,y,r}=spell,dx=e.clientX-x,dy=e.clientY-y,d=Math.hypot(dx,dy);
-    const scale=clamp(dx,dy,r);
-    spell.dx=d<r*.14?0:dx*scale/r;spell.dy=d<r*.14?0:dy*scale/r;
-    spell.cancel=d>r*1.62;
+    const {x,y,r,box}=spell,dx=e.clientX-x,dy=e.clientY-y,d=Math.hypot(dx,dy);
+    // Shorten the travel needed toward the display edge, especially on the rightmost spell.
+    const roomX=dx<0?x:window.innerWidth-x,roomY=dy<0?y:window.innerHeight-y;
+    const limitX=dx&&Number.isFinite(roomX)?(roomX-8)*d/Math.abs(dx):r;
+    const limitY=dy&&Number.isFinite(roomY)?(roomY-8)*d/Math.abs(dy):r;
+    const radius=Math.max(r*.35,Math.min(r,limitX,limitY));
+    const scale=d<r*.14?0:Math.min(r/radius,r/d);
+    spell.dx=dx*scale/r;spell.dy=dy*scale/r;
+    const was=spell.cancel;
+    spell.cancel=d>r*1.62||Math.hypot(e.clientX-box.x,e.clientY-box.y)<box.r;
     aim.classList.toggle("cancel",spell.cancel);
-    aim.firstElementChild.style.transform="translate("+dx*scale+"px,"+dy*scale+"px)";
-    hint.textContent=spell.cancel?"松开取消":d<r*.14?"松开自动施放":"松开施放 · 拖出红圈取消";
+    cancel.classList.toggle("hot",spell.cancel);
+    aim.firstElementChild.style.transform="translate3d("+dx*scale+"px,"+dy*scale+"px,0)";
+    aim.lastElementChild.style.transform="rotate("+Math.atan2(dy,dx)+"rad) scaleX("+Math.min(1,d/radius)+")";
+    guidance();
+    if(spell.cancel&&!was)send("cancel");
+    if(!final&&!spell.cancel){
+      if(was||spell.xSent===undefined)emit(spell,"aim",spell.slot,true);else schedule();
+    }
   }
-  padButtons.forEach(({btn},i)=>bind(btn,e=>{
+  powers.forEach(({btn},i)=>bind(btn,e=>{
     if(spell)return;
     const rect=pad.getBoundingClientRect(),r=Math.min(94,rect.width*.10);
-    spell={btn,id:e.pointerId,x:e.clientX,y:e.clientY,r};
+    cancel.hidden=false;
+    const zone=cancel.getBoundingClientRect();
+    spell={btn,slot:i,id:e.pointerId,x:e.clientX,y:e.clientY,r,
+      box:{x:zone.left+zone.width/2,y:zone.top+zone.height/2,r:zone.width*.54}};
     Object.assign(aim.style,{width:r*2+"px",height:r*2+"px",left:(e.clientX-rect.left-r)+"px",top:(e.clientY-rect.top-r)+"px"});
-    aim.style.setProperty("--radius",r+"px");
     btn.classList.add("pressed");aim.hidden=hint.hidden=false;point(e);
-  },point,(e,cancel)=>{
+  },point,(e,aborted)=>{
     if(spell?.id!==e.pointerId)return;
-    point(e);
-    if(active&&!cancel&&!spell.cancel)command("skill",i,spell.dx,spell.dy);
-    stopAim();
+    point(e,true);
+    const cast=active&&!aborted&&!spell.cancel;
+    if(cast)emit(spell,"skill",i,true);
+    stopAim(!cast);
   }));
   pad.addEventListener("contextmenu",e=>e.preventDefault());
-  window.addEventListener("blur",reset);
+  for(const type of ["blur","orientationchange","resize","pagehide"])window.addEventListener(type,reset);
   document.addEventListener("visibilitychange",()=>{if(document.hidden)reset()});
-  window.addEventListener("orientationchange",reset);
+  document.addEventListener("fullscreenchange",reset);
 })();

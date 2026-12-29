@@ -11,13 +11,28 @@ using Kind = CombatUnit.Kind;
 public sealed class WebPilot : MonoBehaviour {
     [DllImport("__Internal")] static extern void LegionFrame(string state);
     public static bool Touch {get; private set;}
+    public static bool Economy {get; private set;}
     CombatDemo game;
+    SkillAimPreview preview;
+    Vector2 aim;
+    int slotHeld=-1;
+    float retargetAt,statAt,slowest;
+    int samples;
+    bool aiming;
+    void Cancel() {
+        if(slotHeld<0)return;
+        slotHeld=-1;aiming=false;
+        if(preview)preview.EndTouch();
+    }
     Vector2 stick;
     bool moving,requested,low;
     float stepAt,reportAt,clearAt;
     string note="";
     [Serializable] sealed class Frame {
-        public bool battle,menu,alive;
+        public bool battle,menu,alive,aiming,valid,playing;
+        public int fps,slow,castCount;
+        public string target;
+        public int[] cost=new int[3];
         public string note;
         public string[] skill=new string[3];
         public int[] cooldown=new int[3];
@@ -30,11 +45,12 @@ public sealed class WebPilot : MonoBehaviour {
         var obj=new GameObject("LegionWebInput");
         var bridge=obj.AddComponent<WebPilot>();
         bridge.game=FindObjectOfType<CombatDemo>();
+        bridge.preview=FindObjectOfType<SkillAimPreview>();
         Application.runInBackground=false;
         bridge.Quality(false);
     }
     void Quality(bool reduced){
-        low=reduced;
+        Economy=low=reduced;
         QualitySettings.vSyncCount=0;
         Application.targetFrameRate=low ? 30 : -1;
         QualitySettings.shadows=ShadowQuality.Disable;
@@ -49,28 +65,44 @@ public sealed class WebPilot : MonoBehaviour {
         game.Player && game.Player.actor && game.skills && game.progression &&
         !game.progression.ShopOpen && !game.structures.MatchEnded;
     void StopStick(){
-        stick=Vector2.zero;
+        stick=Vector2.zero;stepAt=0;
         if(moving && game && game.Player && game.Player.actor && !game.Player.actor.AttackTarget &&
             !game.skills.Busy && !game.skills.Dashing && !game.skills.Channeling)game.Player.actor.Stop();
         moving=false;
     }
-    void OnApplicationFocus(bool active){ if(!active)StopStick(); }
+    void OnApplicationFocus(bool active){if(!active){StopStick();Cancel();}}
     void Update(){
         if(!game)return;
         Touch=requested && game.Compact;
-        if(!Touch || !Ready || !game.Player.Alive){StopStick();return;}
+        if(!Touch || !Ready || !game.Player.Alive){if(moving || stick!=Vector2.zero)StopStick();Cancel();return;}
+        if(slotHeld>=0 && Time.unscaledTime>=retargetAt) {
+            retargetAt=Time.unscaledTime+.06f;
+            Resolve(slotHeld,aim,true);
+        }
         if(stick.sqrMagnitude<.01f || Time.unscaledTime<stepAt)return;
         var skills=game.skills;
         if(skills.Busy || skills.Channeling || skills.Dashing || skills.Spinning || !skills.MovementAllowed)return;
-        stepAt=Time.unscaledTime+.085f;
+        stepAt=Time.unscaledTime+.145f;
         var p=game.Player.transform.position;
         var dir=Direction(stick);
         var to=p+dir*Mathf.Lerp(1.45f,3.6f,stick.magnitude);
-        if(NavMesh.Raycast(p,to,out var hit,NavMesh.AllAreas))to=Vector3.MoveTowards(hit.position,p,.12f);
+        if(NavMesh.Raycast(p,to,out var hit,NavMesh.AllAreas)){
+            if(hit.distance>.8f)to=Vector3.MoveTowards(hit.position,p,.12f);
+            else {
+                // Keep the tangential component on the same side of an impassable edge.
+                var tangent=Vector3.ProjectOnPlane(dir,hit.normal);tangent.y=0;
+                to=tangent.sqrMagnitude>.035f ? p+tangent.normalized*2.6f : p;
+                if(to!=p && NavMesh.Raycast(p,to,out hit,NavMesh.AllAreas))to=Vector3.MoveTowards(hit.position,p,.12f);
+            }
+        }
         if((to-p).sqrMagnitude>.04f && game.Player.actor.MoveTo(to))moving=true;
+        else if(moving){game.Player.actor.Stop();moving=false;}
     }
-    Vector3 Direction(Vector2 d) => Quaternion.Euler(0,game.selection.rig.yaw,0)*new Vector3(d.x,0,d.y).normalized;
-    CombatUnit Pick(float range,Vector3 dir,bool basic,bool heroesOnly){
+    Vector3 Direction(Vector2 d) {
+        var rig=game.selection.rig;
+        return Quaternion.Euler(0,rig.yaw,0)*new Vector3(d.x,0,d.y/Mathf.Max(.5f,Mathf.Sin(rig.pitch*Mathf.Deg2Rad))).normalized;
+    }
+    CombatUnit Pick(float range,Vector3 dir,bool basic,bool heroesOnly,float reach=0){
         var src=game.Player;var origin=src.transform.position;
         CombatUnit best=null;float score=float.MaxValue;
         foreach(var u in game.World.Units) {
@@ -80,24 +112,33 @@ public sealed class WebPilot : MonoBehaviour {
             float distance=delta.magnitude;
             if(distance>range+u.HitRadius || !game.Seen(src.team,u) || !game.CanDamage(src,u))continue;
             float dot=dir==Vector3.zero ? 1 : Vector3.Dot(dir,delta.normalized);
-            if(dot<.55f)continue;
-            float cost=distance+(1-dot)*25+(u.kind==Kind.Hero ? 0 : 3);
+            if(dot<.82f)continue;
+            float cost=(dir==Vector3.zero ? distance : Mathf.Abs(distance-reach))+(1-dot)*42+(u.kind==Kind.Hero ? 0 : 3);
+            if(!basic && aiming && frame.target==u.label)cost-=.4f;
             if(basic && !game.InRange(src,u))cost+=10;
             if(cost<score){best=u;score=cost;}
         }
         return best;
     }
     void Hint(string text){note=text;clearAt=Time.unscaledTime+1.4f;}
-    void Use(int slot,Vector2 aim){
+    void Resolve(int slot,Vector2 aim,bool showing){
         var a=game.Player.actor;
         var s=game.skills.CurrentSkill(slot);
         bool manual=aim.sqrMagnitude>.0144f;
         var dir=manual ? Direction(aim) : Vector3.zero;
-        var target=Pick(Mathf.Min(20,s.range),dir,false,s.mode=="wind");
+        float distance=Mathf.Max(.2f,s.range)*(manual ? Mathf.Clamp01(aim.magnitude) : 1);
+        bool targeted=s.mode=="target" || s.mode=="strike" || s.mode=="bounce" || s.mode=="drain" || s.mode=="chain" || s.mode=="thunder" || s.mode=="wind";
+        var target=manual && !targeted ? null : Pick(Mathf.Min(20,s.range),dir,false,s.mode=="wind",distance);
         if(!manual)dir=target ? (target.transform.position-game.Player.transform.position).normalized :
             (stick.sqrMagnitude>.01f ? Direction(stick) : game.Player.transform.forward);
-        float distance=Mathf.Max(.2f,s.range)*(manual ? Mathf.Clamp01(aim.magnitude) : 1);
-        var point=!manual && target ? target.transform.position : game.Player.transform.position+dir*distance;
+        var point=(!manual || targeted) && target ? target.transform.position : game.Player.transform.position+dir*distance;
+        if(showing){
+            frame.target=target ? target.label : "";
+            aiming=true;
+            if(preview)preview.TouchPoint(slot,point,target);
+            return;
+        }
+        Cancel();
         if(a.Cast(slot,point,target)){moving=false;stepAt=Time.unscaledTime+.17f;}
         else Hint(game.skills.Message);
     }
@@ -106,6 +147,7 @@ public sealed class WebPilot : MonoBehaviour {
         if(fields[0]=="touch"){requested=fields.Length>1 && fields[1]=="1";StopStick();reportAt=0;return;}
         if(fields[0]=="quality"){Quality(fields.Length>1 && fields[1]=="1");return;}
         if(fields[0]=="reset"){StopStick();return;}
+        if(fields[0]=="cancel"){Cancel();reportAt=0;return;}
         if(!Ready || !Touch || !game.Player.Alive)return;
         int slot;
         switch(fields[0]){
@@ -119,35 +161,55 @@ public sealed class WebPilot : MonoBehaviour {
                 if(fields.Length==2 && int.TryParse(fields[1],out slot) && slot>=0 && slot<3)
                     game.Player.actor.Progression.Upgrade(slot);
                 break;
-            case "walk":case "skill":
+            case "walk":case "skill":case "aim":
                 if(fields.Length!=4 || !int.TryParse(fields[1],out slot) ||
                     !int.TryParse(fields[2],out var x) || !int.TryParse(fields[3],out var y))break;
                 var d=Vector2.ClampMagnitude(new Vector2(x,y)*.001f,1);
-                if(fields[0]=="skill"){if(slot>=0 && slot<3)Use(slot,d);break;}
+                if(fields[0]!="walk"){
+                    if(slot<0 || slot>=3)return;
+                    if(fields[0]=="skill"){Resolve(slot,d,false);break;}
+                    if(slotHeld!=slot)reportAt=0;
+                    aim=d;slotHeld=slot;retargetAt=0;return;
+                }
                 if(d.sqrMagnitude<.01f){StopStick();break;}
                 if(game.selection.rig.Inspecting || game.selection.rig.Overview)game.selection.rig.SetOverview(false);
+                if(stick.sqrMagnitude<.01f || Vector2.Dot(stick.normalized,d.normalized)<.978f)stepAt=0;
                 stick=d;
-                break;
+                return;
         }
         reportAt=0;
     }
     void LateUpdate(){
-        if(!game || Time.unscaledTime<reportAt)return;
-        bool battle=Ready && Touch;
+        if(!game)return;
+        bool playing=Ready;
+        float now=Time.unscaledTime;
+        if(!playing){samples=0;slowest=0;statAt=now;frame.fps=0;}
+        else {
+            samples++;slowest=Mathf.Max(slowest,Time.unscaledDeltaTime);
+            if(now-statAt>=1.5f){
+                frame.fps=Mathf.RoundToInt(samples/(now-statAt));
+                frame.slow=Mathf.RoundToInt(slowest*1000);samples=0;slowest=0;statAt=now;
+            }
+        }
+        bool battle=playing && Touch;
         bool menu=game.selection.MenuOpen;
-        reportAt=Time.unscaledTime+(battle?.12f:.2f);
-        if(!battle && !frame.battle && frame.menu==menu)return;
-        frame.menu=menu;frame.battle=battle;frame.alive=battle && game.Player.Alive;
+        if(frame.battle==battle && frame.playing==playing && frame.menu==menu && now<reportAt)return;
+        reportAt=now+(battle ? (aiming ? .075f : .145f) : .75f);
+        if(!playing && !frame.playing && frame.menu==menu)return;
+        frame.playing=playing;frame.menu=menu;frame.battle=battle;frame.alive=battle && game.Player.Alive;
+        frame.aiming=aiming;frame.valid=aiming && preview && preview.PreviewValid;
+        if(!aiming)frame.target="";
         if(battle){
             var p=game.Player.actor.Progression;
             for(int i=0;i<3;i++){
                 var s=game.skills.CurrentSkill(i);
-                frame.skill[i]=s.name.Split('/')[0];frame.rank[i]=p.Rank(i);
+                frame.skill[i]=s.name;frame.rank[i]=p.Rank(i);
+                frame.cost[i]=game.skills.Mana<s.cost ? 1 : 0;
                 frame.cooldown[i]=s.restored && p.Level<s.required ? -s.required :
                     Mathf.CeilToInt(game.skills.Remaining(i)*10);
                 frame.plus[i]=p.CanUpgrade(i);
             }
-            frame.note=Time.unscaledTime<clearAt ? note : "";
+            frame.note=Time.unscaledTime<clearAt ? note : "";frame.castCount=game.skills.Casts;
         }
         LegionFrame(JsonUtility.ToJson(frame));
     }

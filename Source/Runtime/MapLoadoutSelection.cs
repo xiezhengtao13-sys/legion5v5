@@ -97,6 +97,7 @@ public sealed class MapLoadoutSelection : MonoBehaviour
         MenuOpen=true;
         if(PlayerVisual!=null) PlayerVisual.SetActive(false);
         if(PreviewVisual!=null) PreviewVisual.SetActive(true);
+        if(previewTexture && !previewTexture.IsCreated())previewTexture.Create();
     }
 
     public bool EnterMap()
@@ -112,6 +113,7 @@ public sealed class MapLoadoutSelection : MonoBehaviour
         demo.controlsEnabled=true; rig.controlsEnabled=!automated;
         rig.SetOverview(false); MenuOpen=false;
         if(PreviewVisual!=null) PreviewVisual.SetActive(false);
+        if(previewTexture && previewTexture.IsCreated())previewTexture.Release();
         if(combat!=null) combat.BeginRound();
         if(!automated) {
             try { File.WriteAllText(SavePath,SelectionJson()); LastError=null; }

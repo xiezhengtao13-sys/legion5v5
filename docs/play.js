@@ -10,11 +10,37 @@ const storage={
 const handheld=matchMedia("(pointer:coarse)").matches || (navigator.maxTouchPoints>1 && !matchMedia("(hover:hover) and (pointer:fine)").matches);
 let smooth=storage.read("smooth",handheld?"1":"0")==="1";
 const send=msg=>window.legion?.SendMessage("LegionWebInput","InputEvent",msg);
+let small=false,slowSamples=0,fastSamples=0,lastSample=0;
+function sampleQuality(state,heap){
+  if(!state.playing || !state.fps){
+    el("meter").textContent="5v5 峡谷";el("stats").hidden=true;
+    slowSamples=fastSamples=0;return;
+  }
+  if(performance.now()-lastSample<1400)return;
+  lastSample=performance.now();
+  el("meter").textContent=state.fps+" FPS";
+  el("stats").hidden=el("meter").getAttribute("aria-pressed")!=="true";
+  el("stats").textContent=state.fps+" FPS  ·  "+canvas.width+"×"+canvas.height+"  ·  WASM 堆 "+Math.round(heap/1048576)+" MiB";
+  if(!smooth)return;
+  slowSamples=state.fps<24 ? slowSamples+1 : 0;
+  fastSamples=state.fps>=29 && state.slow<70 ? fastSamples+1 : 0;
+  if((!small && slowSamples>=2) || (small && fastSamples>=8)){
+    small=!small;slowSamples=fastSamples=0;resizeGame();
+  }
+}
+el("meter").onclick=()=>{
+  const next=el("meter").getAttribute("aria-pressed")!=="true";
+  el("meter").setAttribute("aria-pressed",String(next));lastSample=0;
+  if(!next)el("stats").hidden=true;
+};
+function resizeGame(){
+  const width=!smooth?1280:small?768:960;
+  if(canvas.width!==width){canvas.width=width;canvas.height=width*9/16}
+}
 function applyQuality(){
   el("quality").textContent=smooth?"流畅":"高清";
-  el("quality").title=smooth?"960 × 540 · 30 帧上限，点击切换高清":"1280 × 720，点击切换流畅";
-  const width=smooth?960:1280;
-  if(canvas.width!==width){canvas.width=width;canvas.height=width*9/16}
+  el("quality").title=smooth?"自适应分辨率 · 30 帧上限，点击切换高清":"1280 × 720，点击切换流畅";
+  small=false;slowSamples=fastSamples=0;resizeGame();
   send("quality,"+Number(smooth));
 }
 applyQuality();
@@ -45,9 +71,10 @@ canvas.addEventListener("keydown",e=>{
   if(["Tab","Space","F9","F10"].includes(e.code)||e.ctrlKey&&["KeyQ","KeyW","KeyE"].includes(e.code))e.preventDefault();
 });
 async function init(){
-  const info=await fetch("build.json",{cache:"no-cache"});
+  const info=await fetch("build.json?v=3",{cache:"no-cache"});
   if(!info.ok)throw Error("无法获取游戏版本");
   build=await info.json();
+  if(build.format!==3)throw Error("版本正在更新");
   const loader=document.createElement("link");
   loader.rel="preload";loader.as="script";loader.href="Build/"+build.loader;
   document.head.append(loader);
@@ -70,10 +97,13 @@ async function init(){
   }catch{} // Private browsing and storage quota failures must not prevent play.
 }
 async function start(){
-  if(!window.DecompressionStream||!document.createElement("canvas").getContext("webgl2"))
+  const probe=document.createElement("canvas").getContext("webgl2");
+  probe?.getExtension("WEBGL_lose_context")?.loseContext();
+  if(!window.DecompressionStream||!probe)
     throw Error("需要支持 WebGL 2 和解压缩的新版浏览器");
   play.disabled=true;play.hidden=true;bar.hidden=false;
   const urls=[],progress=new Map();
+  let dataBytes;
   let last=0,initializing=false;
   function update(){
     if(initializing||performance.now()-last<85)return;
@@ -130,6 +160,17 @@ async function start(){
         controller.enqueue(result.data);fill();
       }
     }).pipeThrough(new DecompressionStream("gzip"));
+    if(file===build.data){
+      dataBytes=new Uint8Array(file.size);
+      const reader=stream.getReader();
+      let offset=0;
+      for(;;){
+        const {done,value}=await reader.read();if(done)break;
+        dataBytes.set(value,offset);offset+=value.length;
+      }
+      if(offset!==file.size)throw Error("场景数据不完整");
+      return "memory.data";
+    }
     const blob=await new Response(stream,{headers:{"Content-Type":file.type}}).blob();
     if(blob.size!==file.size)throw Error("解压缩失败");
     const url=URL.createObjectURL(blob);urls.push(url);return url;
@@ -145,8 +186,16 @@ async function start(){
     const [codeUrl,frameworkUrl,dataUrl]=await Promise.all([resource(build.code),resource(build.framework),resource(build.data),loader]);
     initializing=true;
     window.legion=await createUnityInstance(canvas,{
-      dataUrl,frameworkUrl,codeUrl,streamingAssetsUrl:"StreamingAssets",
-      productName:"Legion5v5",companyName:"Legion",productVersion:"0.2.0",
+      dataUrl,frameworkUrl,codeUrl,
+      takeVerifiedData:async(_url,options)=>{
+        if(!dataBytes)throw Error("场景重复加载");
+        const parsedBody=dataBytes;
+        dataBytes=null;
+        options.onProgress({type:"load",lengthComputable:true,total:parsedBody.length,loaded:parsedBody.length});
+        return {parsedBody};
+      },
+      streamingAssetsUrl:"StreamingAssets",
+      productName:"Legion5v5",companyName:"Legion",productVersion:"0.3.0",
       matchWebGLToCanvasSize:false,devicePixelRatio:1,
       showBanner:(text,kind)=>{if(kind==="error")fail(Error("游戏启动异常")); console.warn(text)}
     },p=>{
@@ -157,6 +206,6 @@ async function start(){
     canvas.focus({preventScroll:true});
     // Unity's runtime may resolve before the match scene has finished its splash screen.
     if(window.sceneReady)window.syncControls();
-  }finally{for(const url of urls)URL.revokeObjectURL(url)}
+  }finally{dataBytes=null;for(const url of urls)URL.revokeObjectURL(url)}
 }
 init().catch(fail);
