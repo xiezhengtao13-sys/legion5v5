@@ -137,7 +137,7 @@ public sealed class BattleStructures : MonoBehaviour
                 continue;
             }
             if(unit.kind==CombatUnit.Kind.Fountain) {
-                foreach(var target in combat.World.Units) if(target.kind==CombatUnit.Kind.Hero || target.kind==CombatUnit.Kind.Minion) Heal(unit,target);
+                foreach(var target in combat.World) if(target.kind==CombatUnit.Kind.Hero || target.kind==CombatUnit.Kind.Minion) Heal(unit,target);
             }
             if(unit.kind!=CombatUnit.Kind.Tower && unit.kind!=CombatUnit.Kind.Fountain) continue;
             if(Time.time>=building.scanAt && !unit.WindingUp) {
@@ -159,7 +159,7 @@ public sealed class BattleStructures : MonoBehaviour
             TickSoldier(soldier);
         }
     }
-    IEnumerable<CombatUnit> Targets() { return combat.World.Units; }
+
     public CombatUnit AcquireDefenceTarget(CombatUnit unit) {
         return BestTarget(unit,true);
     }
@@ -169,12 +169,20 @@ public sealed class BattleStructures : MonoBehaviour
         CombatUnit winner=null;
         bool soldier=false;
         float best=float.PositiveInfinity;
-        foreach(var t in Targets()) {
+        foreach(var t in combat.World) {
             if(t.team==unit.team || !t.Alive)continue;
             bool minion=t.kind==CombatUnit.Kind.Minion;
             if(!minion && (soldier || t.kind!=CombatUnit.Kind.Hero))continue;
             float d=(t.transform.position-origin).sqrMagnitude;
             if((!defense && d>=36) || minion==soldier && d>=best)continue;
+            if(defense) {
+                float radius=unit.range+t.targetCollider.radius;
+                // InRange ignores elevation for the range check. Discard only
+                // targets outside that horizontal circle before visibility/rays.
+                var pos=t.transform.position;
+                float dx=pos.x-origin.x,dz=pos.z-origin.z;
+                if(dx*dx+dz*dz>radius*radius)continue;
+            }
             if(!combat.Seen(unit.team,t) || defense && !combat.InRange(unit,t))continue;
             best=d;winner=t;soldier=minion;
         }
@@ -182,7 +190,7 @@ public sealed class BattleStructures : MonoBehaviour
     }
     void Heal(CombatUnit fountain,CombatUnit target)
     {
-        if(target==null || !target.Alive || target.team!=fountain.team || Vector3.Distance(target.transform.position,fountain.transform.position)>rules.fountainRadius) return;
+        if(target.team!=fountain.team || !target.Alive || (target.transform.position-fountain.transform.position).sqrMagnitude>rules.fountainRadius*rules.fountainRadius) return;
         float restored=Mathf.Min(target.maxHealth-target.health,rules.fountainHeal*Time.deltaTime); target.health+=restored; Healed+=restored;
         if(target.actor!=null && target.actor.Skills!=null) target.actor.Skills.Refill(40*Time.deltaTime);
     }

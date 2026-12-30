@@ -18,7 +18,9 @@ public sealed class DemoEffects : MonoBehaviour
     public int Spawned { get; private set; }
     public int TowerProjectiles { get; private set; }
     public int Impacts { get; private set; }
-    public int ActiveCount { get { return instances.Count(x=>x.root!=null && x.root.activeSelf); } }
+    public int ActiveCount {
+        get { int n=0;foreach(var item in instances)if(item.root && item.root.activeSelf)n++;return n; }
+    }
     internal TeamVision sight;
     class Instance { public CombatUnit attached; public bool? hidden; public Renderer[] fogParts; public GameObject root,visual; public float expires; }
     readonly List<Instance> instances=new List<Instance>();
@@ -77,12 +79,17 @@ public sealed class DemoEffects : MonoBehaviour
         // disappear while a slower homing shot is still travelling.
         var root=Play(spec,position,rotation,null,float.PositiveInfinity,true);if(root!=null && tower) TowerProjectiles++;return root;
     }
+    int impactFrame,impactsThisFrame;
     public void Impact(Spec spec,CombatUnit unit) {
 #if UNITY_WEBGL
         if(!spec?.prefab || !unit)return;
         if(WebPilot.Economy && WebPilot.View) {
+            if(impactFrame!=Time.frameCount){impactFrame=Time.frameCount;impactsThisFrame=0;}
+            if(unit.kind!=CombatUnit.Kind.Hero && impactsThisFrame>=(WebPilot.Saver ? 2 : 5))return;
+            if(unit.team!=0 && sight!=null && !sight.Visible(0,unit))return;
             var v=WebPilot.View.WorldToViewportPoint(unit.transform.position);
             if(v.z<=0 || v.x<-.18f || v.y<-.22f || v.x>1.18f || v.y>1.22f)return;
+            impactsThisFrame++;
         }
 #endif
         var root=unit!=null && !unit.Alive ? Play(spec,unit.transform.position,unit.transform.rotation) : OnUnit(spec,unit);

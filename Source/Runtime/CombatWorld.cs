@@ -1,14 +1,16 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 
 // One match registry. Configurations are shared; identity and lifetime belong to units.
 public sealed class CombatWorld
 {
     readonly HashSet<CombatUnit> units=new HashSet<CombatUnit>();
     int nextId;
-    public IEnumerable<CombatUnit> Units { get { return units.Where(u=>u!=null); } }
-    public int Count { get { return Units.Count(); } }
+    // The registry is pruned by OnDisable / OnDestroy. Retain hash-set order for
+    // tied targets and expose a struct enumerator to hot loops.
+    public IEnumerable<CombatUnit> Units => units;
+    public HashSet<CombatUnit>.Enumerator GetEnumerator()=>units.GetEnumerator();
+    public int Count { get { return units.Count; } }
     public event Action<CombatUnit,CombatUnit> Died;
     public event Action<CombatUnit> Revived;
     public void Register(CombatUnit unit) { if(units.Add(unit)) unit.instanceId=++nextId; }

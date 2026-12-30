@@ -22,8 +22,13 @@ public sealed class BattleMap {
         yaw=Quaternion.Euler(0,game.selection.rig.yaw,0);
     }
     public void Capture() {
+        redrawAt=0;
         if(terrain!=null && terrain.IsCreated()) return;
-        if(terrain==null) terrain=new RenderTexture(512,512,24);
+        int terrainSize=512;
+#if UNITY_WEBGL
+        if(WebPilot.Economy)terrainSize=288;
+#endif
+        if(terrain==null) terrain=new RenderTexture(terrainSize,terrainSize,24);
         var go=new GameObject("Terrain Snapshot");
         var cam=go.AddComponent<Camera>();
         cam.CopyFrom(combat.demo.view);cam.enabled=false;
@@ -35,7 +40,40 @@ public sealed class BattleMap {
         try { cam.Render(); }
         finally { cam.targetTexture=null;Object.Destroy(go); }
     }
+    // Batch minor markers in one transparent layer. Keep heroes, eyes and the
+    // camera outline live, in the same coordinate system used for teleport.
+    const int Edge=256;
+    Texture2D markers;
+    Color32[] dots;
+    float redrawAt;
+    void DrawMarkers(){
+        if(!markers){
+            markers=new Texture2D(Edge,Edge,TextureFormat.RGBA32,false){filterMode=FilterMode.Point,wrapMode=TextureWrapMode.Clamp};
+            dots=new Color32[Edge*Edge];
+        }
+        var rect=Tiles;
+        if(Time.time>=redrawAt){
+            redrawAt=Time.time+.125f;
+            System.Array.Clear(dots,0,dots.Length);
+            foreach(var u in combat.World){
+                if(!u.Alive || u.kind==CombatUnit.Kind.Hero || u.team!=0 && !combat.Seen(0,u))continue;
+                var p=Project(u.transform.position);
+                if(!rect.Contains(p))continue;
+                int cx=(int)((p.x-rect.x)*Edge/rect.width),cy=Edge-1-(int)((p.y-rect.y)*Edge/rect.height);
+                int r=u.kind==CombatUnit.Kind.Minion ? 1 : u.kind==CombatUnit.Kind.Monster ? 2 : u.kind==CombatUnit.Kind.Crystal ? 4 : 3;
+                var tone=u.team==0 ? new Color32(51,204,255,255) : u.team==1 ? new Color32(255,71,64,255) : new Color32(255,184,38,255);
+                for(int y=-r-1;y<=r+1;y++)for(int x=-r-1;x<=r+1;x++){
+                    if((uint)(cx+x)>=Edge || (uint)(cy+y)>=Edge)continue;
+                    dots[(cy+y)*Edge+cx+x]=Mathf.Abs(x)>r || Mathf.Abs(y)>r ? new Color32(0,0,0,255) : tone;
+                }
+            }
+            markers.SetPixels32(dots);markers.Apply(false);
+        }
+        GUI.color=Color.white;GUI.DrawTexture(rect,markers);
+    }
     public void Dispose() {
+        if(markers)Object.Destroy(markers);
+        dots=null;
         if(terrain!=null) { terrain.Release();Object.Destroy(terrain);terrain=null; }
     }
     public Vector2 Project(Vector3 point) {
@@ -121,7 +159,13 @@ public sealed class BattleMap {
         GUI.color=new Color(.73f,.79f,.85f);
         if(terrain) GUI.DrawTexture(Tiles,terrain,ScaleMode.StretchToFill,false);
         combat.Sight?.Mini(Tiles);
-        foreach(var u in combat.World.Units) {
+        bool batched=false;
+#if UNITY_WEBGL
+        batched=WebPilot.Economy;
+        if(batched)DrawMarkers();
+#endif
+        foreach(var u in combat.World) {
+            if(batched && u.kind!=CombatUnit.Kind.Hero)continue;
             if(!u.Alive || u==combat.Player || (u.team!=0 && !combat.Seen(0,u))) continue;
             var p=Project(u.transform.position);
             if(!Tiles.Contains(p)) continue;

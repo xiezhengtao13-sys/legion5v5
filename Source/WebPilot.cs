@@ -7,7 +7,7 @@ using UnityEngine.Scripting;
 using Kind = CombatUnit.Kind;
 
 // Transport only. Navigation, targeting, resource cost, cooldowns and damage stay in Unity.
-[Preserve]
+[Preserve,DefaultExecutionOrder(100)]
 public sealed class WebPilot : MonoBehaviour {
     [DllImport("__Internal")] static extern void LegionFrame(string state);
     public static bool Touch {get; private set;}
@@ -20,7 +20,8 @@ public sealed class WebPilot : MonoBehaviour {
     Vector2 aim;
     int slotHeld=-1;
     float retargetAt,statAt,slowest;
-    int samples;
+    int samples,stalls;
+    readonly int[] frameTimes=new int[1001];
     bool aiming;
     void Cancel() {
         if(slotHeld<0)return;
@@ -33,7 +34,9 @@ public sealed class WebPilot : MonoBehaviour {
     string note="";
     [Serializable] sealed class Frame {
         public bool battle,menu,alive,aiming,valid,playing;
-        public int fps,slow,castCount,slot,points;
+        public int fps,slow,p95,stalls,units,fx,shots,managed,castCount,slot,points,meters;
+        public string why;
+        public int[] charges=new int[3];
         public string[] blocked=new string[3];
         public string target;
         public int[] cost=new int[3];
@@ -128,7 +131,10 @@ public sealed class WebPilot : MonoBehaviour {
             bool held=!basic && aiming && locked==u;
             if(dot<(held ? .79f : .84f))continue;
             float cost=(dir==Vector3.zero ? distance : Mathf.Abs(distance-reach))+(1-dot)*42+(u.kind==Kind.Hero ? 0 : 3);
-            if(held)cost-=.65f;
+            // Manual placement prioritizes proximity to the reticle, including
+            // a minion or monster deliberately selected next to a hero.
+            if(dir!=Vector3.zero && u.kind!=Kind.Hero)cost-=2.65f;
+            if(held)cost-=.45f;
             if(basic && !game.InRange(src,u))cost+=10;
             if(cost<score){best=u;score=cost;}
         }
@@ -138,11 +144,16 @@ public sealed class WebPilot : MonoBehaviour {
     void Resolve(int slot,Vector2 aim,bool showing){
         var a=game.Player.actor;
         var s=game.skills.CurrentSkill(slot);
-        bool manual=aim.sqrMagnitude>.0144f;
+        bool manual=aim.sqrMagnitude>.0004f;
         var dir=manual ? Direction(aim) : Vector3.zero;
         float distance=Mathf.Max(.2f,s.range)*(manual ? Mathf.Clamp01(aim.magnitude) : 1);
         bool targeted=s.mode=="target" || s.mode=="strike" || s.mode=="bounce" || s.mode=="drain" || s.mode=="chain" || s.mode=="thunder" || s.mode=="wind";
-        var target=manual && !targeted ? null : Pick(Mathf.Min(20,s.range),dir,false,s.mode=="wind",distance);
+        // On release keep the confirmed unit even if another one has moved
+        // closer since the last preview. A deliberate flick still retargets.
+        bool confirmed=!showing && targeted && slotHeld==slot && aiming && preview &&
+            preview.PreviewValid && preview.Resolved && (aim-this.aim).sqrMagnitude<.0064f;
+        var target=confirmed ? preview.Resolved : manual && !targeted ? null :
+            Pick(Mathf.Min(20,s.range),dir,false,s.mode=="wind",distance);
         if(!manual)dir=target ? (target.transform.position-game.Player.transform.position).normalized :
             (stick.sqrMagnitude>.01f ? Direction(stick) : game.Player.transform.forward);
         var point=(!manual || targeted) && target ? target.transform.position : game.Player.transform.position+dir*distance;
@@ -161,6 +172,11 @@ public sealed class WebPilot : MonoBehaviour {
         var fields=message.Split(',');
         if(fields[0]=="touch"){requested=fields.Length>1 && fields[1]=="1";StopStick();reportAt=0;return;}
         if(fields[0]=="quality"){Quality(fields.Length>1 && int.TryParse(fields[1],out int mode) ? mode : 0);return;}
+        if(fields[0]=="background"){
+            StopStick();Cancel();
+            if(game && game.RoundActive && !game.selection.MenuOpen && !game.Paused)game.Pause(true);
+            return;
+        }
         if(fields[0]=="reset"){StopStick();Cancel();return;}
         if(fields[0]=="cancel"){Cancel();reportAt=0;return;}
         if(!Ready || !Touch || !game.Player.Alive)return;
@@ -198,10 +214,22 @@ public sealed class WebPilot : MonoBehaviour {
         if(!game)return;
         bool playing=Ready;
         float now=Time.unscaledTime;
-        if(!playing){samples=0;slowest=0;statAt=now;frame.fps=0;}
+        if(!playing){
+            if(samples!=0)Array.Clear(frameTimes,0,frameTimes.Length);
+            samples=stalls=0;slowest=0;statAt=now;frame.fps=frame.slow=0;
+        }
         else {
             samples++;slowest=Mathf.Max(slowest,Time.unscaledDeltaTime);
+            frameTimes[Mathf.Clamp(Mathf.RoundToInt(Time.unscaledDeltaTime*1000),0,1000)]++;
+            if(Time.unscaledDeltaTime>=.1f)stalls++;
             if(now-statAt>=1.5f){
+                int rank=Mathf.CeilToInt(samples*.95f);
+                for(int i=0;i<frameTimes.Length;i++)if((rank-=frameTimes[i])<=0){frame.p95=i;break;}
+                Array.Clear(frameTimes,0,frameTimes.Length);
+                frame.stalls=stalls;stalls=0;
+                frame.units=game.World.Count;frame.shots=game.ProjectileCount;
+                frame.fx=game.effects ? game.effects.ActiveCount : 0;
+                frame.managed=(int)(GC.GetTotalMemory(false)/1048576);
                 frame.fps=Mathf.RoundToInt(samples/(now-statAt));
                 frame.slow=Mathf.RoundToInt(slowest*1000);samples=0;slowest=0;statAt=now;
             }
@@ -213,12 +241,16 @@ public sealed class WebPilot : MonoBehaviour {
         if(!playing && !frame.playing && frame.menu==menu)return;
         frame.playing=playing;frame.menu=menu;frame.battle=battle;frame.alive=battle && game.Player.Alive;
         frame.slot=slotHeld;frame.aiming=aiming;frame.valid=aiming && preview && preview.PreviewValid;
+        frame.why=aiming && preview && !frame.valid ? preview.Reason : "";
+        frame.meters=aiming && preview ? Mathf.RoundToInt(preview.Distance*10) : 0;
         if(!aiming)frame.target="";
+        else if(preview && preview.Resolved && frame.valid)frame.target=preview.Resolved.label;
         if(battle){
             var p=game.Player.actor.Progression;frame.points=p.SkillPoints;
             for(int i=0;i<3;i++){
                 var s=game.skills.CurrentSkill(i);
                 frame.blocked[i]=game.skills.BlockReason(i);frame.skill[i]=s.name;frame.rank[i]=p.Rank(i);
+                frame.charges[i]=s.charges>0 ? game.skills.Charges(i) : -1;
                 frame.cost[i]=game.skills.Mana<s.cost ? 1 : 0;
                 frame.cooldown[i]=s.restored && p.Level<s.required ? -s.required :
                     Mathf.CeilToInt(game.skills.Remaining(i)*10);

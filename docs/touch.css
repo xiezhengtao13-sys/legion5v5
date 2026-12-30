@@ -181,3 +181,14 @@ body:has(#stage.expanded){overflow:hidden}
 
 #stage:not(.playing) #stats{z-index:5;top:4%}
 #stage:not(.playing) #surface{isolation:auto}
+
+/* Keep diagnostics opt-in. The aiming prompt always takes precedence. */
+#stats{white-space:pre;line-height:1.2;text-align:center;max-width:96%;padding:.32em .75em;background:#04151ded;border:1px solid #55c8b858}
+#stats.hot{color:#ffcf89;border-color:#e59f54aa}
+#pad.aiming ~ #stats,#pad.aiming #skillPoints,#pad.aiming .plus{display:none}
+#pad.aiming #hint:not(.warn){color:#acffe1;border-color:#73f3d8aa;background:#062622ed}
+#pad.aiming #aim.invalid b,#pad.aiming #aim.cancel b{background:#ff946e}
+#pad .power.ready .spell:active{background-color:#145952}
+#stage.playing #stats{font-size:clamp(9px,1.36cqw,14px);padding:.2em .55em;top:10.3%}
+@media (max-height:520px){#stage.playing #stats{line-height:1.15;padding:2px 5px}}
+@media (orientation:portrait) and (max-width:520px){#stage.playing #stats{top:30%;max-width:92%;white-space:pre-wrap}}

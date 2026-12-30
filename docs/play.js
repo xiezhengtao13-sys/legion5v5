@@ -41,6 +41,7 @@ function setAutoSaver(active){
   autoSaver=active;
   slowSamples=fastSamples=0;
   document.body?.classList.toggle("saver",active);
+  el("quickQuality").textContent=active?"自动省电":modes[1][0];
   send(active?"quality,2":"quality,1");
 }
 function sampleQuality(state,heap){
@@ -50,12 +51,19 @@ function sampleQuality(state,heap){
     if(!el("stats").hidden)el("stats").hidden=true;
     slowSamples=fastSamples=0;return;
   }
-  if(performance.now()-lastSample<1400)return;
+  if(document.hidden || performance.now()-lastSample<1400)return;
   lastSample=performance.now();
   const rate=(belowOne?"<1":state.fps)+" FPS"+(autoSaver?" · 自动省电":"");
   el("meter").textContent=rate;
   el("stats").hidden=el("meter").getAttribute("aria-pressed")!=="true";
-  el("stats").textContent=rate+"  ·  "+canvas.width+"×"+canvas.height+"  ·  WASM 堆 "+Math.round(heap/1048576)+" MiB";
+  if(!el("stats").hidden){
+    const info=rate+" · "+canvas.width+"×"+canvas.height+" · WASM "+Math.round(heap/1048576)+" MiB"+
+      (state.managed>0?" · 托管 "+state.managed+" MiB":"");
+    const times=state.p95!=null?"\nP95 "+state.p95+" ms · 最慢 "+state.slow+" ms · 慢帧 "+state.stalls:"";
+    const work=state.units!=null?" · 单位 "+state.units+" · 特效 "+state.fx+" · 弹道 "+state.shots:"";
+    el("stats").textContent=info+times+work;
+    el("stats").classList.toggle("hot",state.p95>=80||state.stalls>=2);
+  }
   if(baseline>0)el("stats").title="启动前页面刷新率约 "+baseline+" FPS";
   if(quality!==1)return;
   // Wait for sustained pressure at the lower resolution before limiting particles
@@ -65,8 +73,10 @@ function sampleQuality(state,heap){
     if(fastSamples>=12)setAutoSaver(false);
     return;
   }
-  slowSamples=state.fps<(small?16:24) ? slowSamples+1 : 0;
-  fastSamples=state.fps>=29 && state.slow<70 ? fastSamples+1 : 0;
+  // Average FPS can conceal clusters of stalls in a long fight.
+  const pressure=state.fps<(small?16:24) || state.p95>=(small?100:68) || state.stalls>=3;
+  slowSamples=pressure ? slowSamples+1 : 0;
+  fastSamples=!pressure && state.fps>=29 && state.slow<70 ? fastSamples+1 : 0;
   if(small && slowSamples>=3){setAutoSaver(true);return}
   if((!small && slowSamples>=2) || (small && fastSamples>=8)){
     small=!small;slowSamples=fastSamples=0;resizeGame();
@@ -119,7 +129,7 @@ canvas.addEventListener("keydown",e=>{
   if(["Tab","Space","F9","F10"].includes(e.code)||e.ctrlKey&&["KeyQ","KeyW","KeyE"].includes(e.code))e.preventDefault();
 });
 async function init(){
-  const info=await fetch("build.json?v=5",{cache:"no-cache"});
+  const info=await fetch("build.json?v=6",{cache:"no-cache"});
   if(!info.ok)throw Error("无法获取游戏版本");
   build=await info.json();
   if(build.format!==4)throw Error("版本正在更新");
@@ -196,7 +206,7 @@ async function start(){
     let next=0;
     const jobs=[];
     const fill=()=>{
-      while(next<file.parts.length&&jobs.length<(handheld?2:4))
+      while(next<file.parts.length&&jobs.length<(quality===2?1:handheld?2:4))
         jobs.push(chunk(file.parts[next++]).then(data=>({data}),error=>({error})));
     };
     fill();
@@ -231,7 +241,11 @@ async function start(){
       script.onload=resolve;script.onerror=()=>reject(Error("无法载入游戏程序"));
       document.head.append(script);
     });
-    const [codeUrl,frameworkUrl,dataUrl]=await Promise.all([resource(build.code),resource(build.framework),resource(build.data),loader]);
+    // In saver mode finish code decompression before allocating the scene buffer.
+    // Each stream keeps at most one queued compressed part in this mode.
+    const [codeUrl,frameworkUrl,scene]=await Promise.all([resource(build.code),resource(build.framework),
+      quality===2?null:resource(build.data),loader]);
+    const dataUrl=scene??await resource(build.data);
     initializing=true;
     window.legion=await createUnityInstance(canvas,{
       dataUrl,frameworkUrl,codeUrl,
@@ -243,7 +257,7 @@ async function start(){
         return {parsedBody};
       },
       streamingAssetsUrl:"StreamingAssets",
-      productName:"Legion5v5",companyName:"Legion",productVersion:"0.5.0",
+      productName:"Legion5v5",companyName:"Legion",productVersion:"0.6.0",
       matchWebGLToCanvasSize:false,devicePixelRatio:1,
       showBanner:(text,kind)=>{if(kind==="error")fail(Error("游戏启动异常")); console.warn(text)}
     },p=>{

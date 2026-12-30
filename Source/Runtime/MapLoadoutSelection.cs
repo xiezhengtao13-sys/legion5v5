@@ -130,7 +130,7 @@ public sealed class MapLoadoutSelection : MonoBehaviour
         int sent=0;
         while(done<queue.Length) {
             loading=(launch ? "正在准备阵容" : "正在加载 "+loadouts[index].heroName)+"   "+done+" / "+queue.Length;
-            while(sent<queue.Length && sent-done<3 && failure=="")StartCoroutine(FetchHero(queue[sent++]));
+            while(sent<queue.Length && sent-done<(WebPilot.Economy ? 2 : 3) && failure=="")StartCoroutine(FetchHero(queue[sent++]));
             if(failure!="" && done==sent)break;
             yield return null;
         }
@@ -260,6 +260,8 @@ public sealed class MapLoadoutSelection : MonoBehaviour
     void OnGUI()
     {
         if(previewTexture==null || hideGui) return;
+        // Fixed-position IMGUI. Layout does not need a second HUD/recipe pass.
+        if(Event.current.type==EventType.Layout && !MenuOpen && combat && combat.Compact)return;
         if(InterfaceCapture!=null && Event.current.type==EventType.Repaint) {
             var target=demo.view.targetTexture; demo.view.targetTexture=InterfaceCapture;
             demo.view.Render(); demo.view.targetTexture=target;

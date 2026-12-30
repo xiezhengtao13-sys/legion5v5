@@ -126,6 +126,7 @@ public sealed partial class TeamVision {
         }
         for(int k=0;k<2;k++)Buffer.BlockCopy(fixedLight[k],0,light[k],0,light[k].Length);
     }
+    float uploadAt;
     public void Update(bool force=false) {
         if(!force && Time.time<refresh)return;
         refresh=Time.time+.1f;
@@ -133,7 +134,7 @@ public sealed partial class TeamVision {
         foreach(var kv in exposed)if(!kv.Key || !kv.Key.Alive || kv.Value<=Time.time)expired.Add(kv.Key);
         foreach(var u in expired)exposed.Remove(u);
         RestoreStructures();
-        foreach(var u in game.World.Units) {
+        foreach(var u in game.World) {
             if(!u.Alive || u.team<0 || u.team>1 || u.IsProjection)continue;
             bool building=u.kind!=Kind.Hero && u.kind!=Kind.Minion;
             if(building && emitters.ContainsKey(u))continue;
@@ -145,6 +146,11 @@ public sealed partial class TeamVision {
         visibleEnemies=game.Heroes.Count(a=>a.Unit.team==1 && a.Unit.Alive && Visible(0,a.Unit));
         if(!texture)return;
         bool trace=game.Legion.developer && game.Legion.trace;
+#if UNITY_WEBGL
+        // Sight, detection and AI stay at 10 Hz. Only defer the cosmetic GPU copy.
+        if(!force && !trace && WebPilot.Economy && Time.time<uploadAt)return;
+        uploadAt=Time.time+(WebPilot.Saver ? .285f : .19f);
+#endif
         int source=Cell(game.Player.transform.position);
         int width=texture.width,stride=Size/width;
         for(int j=0;j<pixels.Length;j++) {

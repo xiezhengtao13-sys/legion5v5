@@ -392,7 +392,16 @@ public sealed class CombatDemo : MonoBehaviour
         DemoEffects.Spec art=null,DemoEffects.Spec impact=null,bool followup=false,float launched=-1,bool invisible=false,bool skillRound=false,bool rollAtImpact=false,int cast=0,bool critical=false) {
         bool tower=unit.kind==CombatUnit.Kind.Tower;
         var forward=target.transform.position+Vector3.up*target.aimHeight-position;
-        var visual=!invisible && effects!=null ? effects.Projectile(art ?? (tower ? effects.TowerSpec(unit.team) : unit.actor!=null ? unit.actor.Loadout.projectile : null),position,
+        bool detailed=!invisible && effects!=null;
+#if UNITY_WEBGL
+        // Keep flight, interception and hit callbacks intact for distant attacks.
+        // A pooled line remains available if the camera catches up to the shot.
+        if(detailed && WebPilot.Economy && WebPilot.View && !skillRound){
+            var v=WebPilot.View.WorldToViewportPoint(position);
+            if(v.z<0 || v.x<-.4f || v.x>1.4f || v.y<-.45f || v.y>1.45f)detailed=false;
+        }
+#endif
+        var visual=detailed ? effects.Projectile(art ?? (tower ? effects.TowerSpec(unit.team) : unit.actor!=null ? unit.actor.Loadout.projectile : null),position,
             forward.sqrMagnitude>.0001f ? Quaternion.LookRotation(forward) : unit.transform.rotation,tower) : null;
         LineRenderer line=null;
         if(!visual && !invisible){
@@ -527,7 +536,7 @@ public sealed class CombatDemo : MonoBehaviour
         if(Event.current.type==EventType.Repaint) {
         var matrix=GUI.matrix; GUI.matrix=Matrix4x4.identity;
         if(structures==null || !structures.MatchEnded) {
-            foreach(var unit in World.Units) if(structures==null || !selection.rig.Overview || unit.kind==CombatUnit.Kind.Hero) DrawHealth(unit);
+            foreach(var unit in World) if(structures==null || !selection.rig.Overview || unit.kind==CombatUnit.Kind.Hero) DrawHealth(unit);
         }
         if(numberStyle==null)numberStyle=new GUIStyle(GUI.skin.label) { fontSize=18,alignment=TextAnchor.MiddleCenter };
         if(!selection.rig.Overview) foreach(var number in numbers) {

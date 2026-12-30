@@ -90,22 +90,37 @@ public sealed partial class HeroProgression : MonoBehaviour
         reason=!Actor.Active || Owner.combat.structures.MatchEnded ? "对局已结束。" : !Actor.Unit.Alive ? "死亡时无法购买。" : !Owner.InShop(Actor.Unit) ? "请回己方泉水购买或出售。" : "";
         return reason=="";
     }
+    // One bit per slot. Duplicate components must consume separate inventory slots.
+    internal bool TakePart(string id,ref int mask) {
+        for(int i=0;i<inventory.Count;i++)if(inventory[i]==id && (mask&(1<<i))==0){
+            mask|=1<<i;return true;
+        }
+        return false;
+    }
+    int Credit(string id,ref int mask){
+        var part=Owner.Data.FindItem(id);
+        if(TakePart(id,ref mask))return part.cost;
+        int value=0;
+        foreach(var child in part.ingredients)value+=Credit(child,ref mask);
+        return value;
+    }
+    internal int Price(BattleData.Item item,out int mask){
+        int price=item.cost;mask=0;
+        foreach(var part in item.ingredients)price-=Credit(part,ref mask);
+        return Mathf.Max(0,price);
+    }
     public bool Quote(string id,out int price,out int[] consumed,out string reason) {
         price=0;consumed=Array.Empty<int>();var item=Owner.Data.FindItem(id);
         if(item==null) { reason="装备不存在。";return false; }
-        var used=new List<int>();int credit=0;
-        // Prefer completed components. Otherwise credit their owned subcomponents once.
-        void Credit(string part) {
-            var component=Owner.Data.FindItem(part);
-            for(int i=0;i<inventory.Count;i++)if(inventory[i]==part && !used.Contains(i)){
-                used.Add(i);credit+=component.cost;return;
-            }
-            foreach(string child in component.ingredients)Credit(child);
+        price=Price(item,out int mask);
+        if(mask!=0){
+            int count=0;
+            for(int i=0;i<inventory.Count;i++)if((mask&(1<<i))!=0)count++;
+            consumed=new int[count];
+            for(int i=0;i<inventory.Count;i++)if((mask&(1<<i))!=0)consumed[--count]=i;
         }
-        foreach(string part in item.ingredients)Credit(part);
-        price=Mathf.Max(0,item.cost-credit);consumed=used.OrderByDescending(i=>i).ToArray();
         if(!Trading(out reason)) return false;
-        if(inventory.Count-used.Count>=6) { reason="六个装备栏已满。";return false; }
+        if(inventory.Count-consumed.Length>=6) { reason="六个装备栏已满。";return false; }
         if(Gold<price) { reason="金币不足，还需 "+(price-Gold)+"。";return false; }
         return true;
     }

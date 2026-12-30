@@ -155,8 +155,15 @@ public sealed partial class HeroSkills : MonoBehaviour
         if(targeted) {
             if(target && !combat.Seen(player.team,target)) {reason="目标已脱离视野。";return false;}
             if(target!=null && (!Enemy(target) || s.mode=="wind" && target.kind!=CombatUnit.Kind.Hero)) { reason=s.mode=="wind" ? "请指定敌方英雄。" : "请指定敌方英雄、小兵或野怪。";return false; }
-            if(target==null) target=Targets().Where(u=>combat.Seen(player.team,u) && Enemy(u) && (s.mode!="wind" || u.kind==CombatUnit.Kind.Hero) && FlatDistance(aim,u.transform.position)<=1.5f+u.HitRadius)
-                .OrderBy(u=>FlatDistance(aim,u.transform.position)).FirstOrDefault();
+            if(target==null){
+                float best=float.PositiveInfinity;
+                foreach(var candidate in combat.World){
+                    if(candidate.team==player.team || !candidate.Alive || s.mode=="wind" && candidate.kind!=CombatUnit.Kind.Hero)continue;
+                    float distance=FlatDistance(aim,candidate.transform.position);
+                    if(distance>=best || distance>1.5f+candidate.HitRadius || !combat.Seen(player.team,candidate) || !Enemy(candidate))continue;
+                    target=candidate;best=distance;
+                }
+            }
             if(target==null) { reason="请将鼠标指向敌方英雄、小兵或野怪。";return false; }
             if(FlatDistance(origin,target.transform.position)>s.range+target.HitRadius) { reason="目标不在技能射程内。";return false; }
             aim=target.transform.position;

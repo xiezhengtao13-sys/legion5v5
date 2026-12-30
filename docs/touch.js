@@ -26,6 +26,7 @@
       spell.btn.classList.remove("pressed");
       if(abort)send("cancel");
     }
+    pad.classList.remove("aiming");
     spell=null;aim.hidden=hint.hidden=cancel.hidden=true;warnUntil=0;
   }
   function reset(){
@@ -44,10 +45,13 @@
   sync();
   function guidance(){
     if(!spell)return;
-    const {dx,dy,target,valid}=spell;
+    const {dx,dy,target,valid,meters,why}=spell;
     const distance=Math.min(100,Math.round(100*Math.hypot(dx,dy)));
-    const text=spell.cancel?"松手取消":(target?"锁定 · "+target:!dx&&!dy?"松开自动施放":"瞄准 "+distance+"% · 松手施放");
-    const message=valid===false&&!spell.cancel?"当前无法施放":text;
+    const reach=meters>0?(meters/10).toFixed(1)+" 米":"";
+    const text=target?"锁定 "+target+(reach?" · "+reach:""):
+      !dx&&!dy?"松开自动施放":(reach||"瞄准 "+distance+"%")+" · 松手施放";
+    const message=spell.cancel?"松手取消":valid===false?
+      (why==="请将鼠标指向敌方英雄、小兵或野怪。"?"拖向范围内的敌人":why||"当前无法施放"):text;
     if(hint.textContent!==message)hint.textContent=message;
     hint.classList.toggle("warn",spell.cancel||valid===false);
     aim.classList.toggle("invalid",valid===false);
@@ -69,7 +73,7 @@
       if(points.textContent!==caption)points.textContent=caption;
     }
     if(spell&&!spell.cancel&&state.aiming&&state.slot===spell.slot){
-      spell.target=state.target;spell.valid=state.valid;guidance();
+      spell.target=state.target;spell.valid=state.valid;spell.why=state.why;spell.meters=state.meters;guidance();
     }else if(!spell&&Date.now()>=warnUntil){
       hint.hidden=!state.note;
       if(state.note){
@@ -80,15 +84,17 @@
     powers.forEach((power,i)=>{
       const {btn,plus,box,letter}=power;
       const cd=state.cooldown[i],noMana=!!state.cost?.[i];
-      const name=(state.skill[i]||letter).split("/")[0];
+      const full=state.skill[i]||letter,slash=full.indexOf("/");
+      const name=slash<0?full:full.slice(0,slash);
       const reason=state.blocked?.[i]??(noMana?"资源不足":"");
       const ready=cd===0&&!reason&&active;
       const line=cd>0?(cd/10).toFixed(1):cd<0?(-cd)+"级":reason||name.slice(0,4);
       if(btn.children[1].textContent!==line)btn.children[1].textContent=line;
-      const level=cd>0?"冷却中":cd<0?"解锁":ready?"可用 · "+state.rank[i]+"级":"Lv."+state.rank[i];
+      const charges=state.charges?.[i];
+      const level=cd>0?"冷却中":cd<0?"解锁":ready?(charges>=0?"可用 ×"+charges:"可用")+" · "+state.rank[i]+"级":"Lv."+state.rank[i];
       power.block=cd>0?"冷却中":cd<0?-cd+" 级解锁":reason;
       if(btn.children[2].textContent!==level)btn.children[2].textContent=level;
-      if(name!==power.name){btn.setAttribute("aria-label",letter+" "+name);power.name=name;power.full=0}
+      if(name!==power.name){btn.setAttribute("aria-label",letter+" "+name);power.name=name;power.full=0;power.last=power.status=undefined}
       power.full=cd>0?Math.max(cd,power.full):0;
       if(cd!==power.last){
         power.last=cd;
@@ -168,7 +174,10 @@
     spell.dx=dx*scale/r;spell.dy=dy*scale/r;
     const was=spell.cancel;
     spell.cancel=d>r*(was?1.51:1.62)||Math.hypot(e.clientX-box.x,e.clientY-box.y)<box.r*(was?1.12:1);
-    if(was!==spell.cancel){spell.target="";spell.valid=undefined}
+    if(was!==spell.cancel || spell.lastX!=null && Math.hypot(spell.lastX-spell.dx,spell.lastY-spell.dy)>.12){
+      spell.target=spell.why="";spell.meters=0;spell.valid=undefined;
+    }
+    spell.lastX=spell.dx;spell.lastY=spell.dy;
     aim.classList.toggle("cancel",spell.cancel);
     cancel.classList.toggle("hot",spell.cancel);
     aim.firstElementChild.style.transform="translate3d("+dx*scale+"px,"+dy*scale+"px,0)";
@@ -193,7 +202,7 @@
     spell={btn,slot:i,id:e.pointerId,x:e.clientX,y:e.clientY,r,
       box:{x:zone.left+zone.width/2,y:zone.top+zone.height/2,r:zone.width*.54}};
     Object.assign(aim.style,{width:r*2+"px",height:r*2+"px",left:(e.clientX-rect.left-r)+"px",top:(e.clientY-rect.top-r)+"px"});
-    btn.classList.add("pressed");aim.hidden=hint.hidden=false;point(e);
+    pad.classList.add("aiming");btn.classList.add("pressed");aim.hidden=hint.hidden=false;point(e);
   },point,(e,aborted)=>{
     if(spell?.id!==e.pointerId)return;
     if(aborted){stopAim();return}
@@ -204,6 +213,8 @@
   }));
   pad.addEventListener("contextmenu",e=>e.preventDefault());
   for(const type of ["blur","orientationchange","resize","pagehide"])window.addEventListener(type,reset);
-  document.addEventListener("visibilitychange",()=>{if(document.hidden)reset()});
+  document.addEventListener("visibilitychange",()=>{
+    if(document.hidden){reset();send("background")}
+  });
   document.addEventListener("fullscreenchange",reset);
 })();

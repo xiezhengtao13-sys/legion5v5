@@ -46,7 +46,7 @@ public sealed partial class LegionMatch {
         developer=Choices(914,89,developer ? 1 : 0,new[]{"玩家","开发者"})==1;
     }
     public bool HudHit(Vector2 p) {
-        if(game.progression.ShopOpen || new Rect(14,142,300,65).Contains(p))return true;
+        if(game.progression.ShopOpen || new Rect(14,142,300,65).Contains(p) || game.progression.HasPlan && new Rect(14,210,300,57).Contains(p))return true;
 #if UNITY_WEBGL
         if(WebPilot.Touch)return p.y<70 || p.x<320 && p.y<140 || p.x>1018 && p.y<310 ||
             p.y>580 || p.y>385 && p.x<330 || p.x>915 && p.y>328 || board && new Rect(335,144,640,410).Contains(p);
@@ -73,6 +73,8 @@ public sealed partial class LegionMatch {
         Text(new Rect(400,148,480,44),msg,19,gold);
         if(a.Travelling)Bar(new Rect(405,191,470,6),a.Progress,mint);
     }
+    static string ShortName(string name){int n=name.IndexOf('/');return n<0 ? name : name.Substring(0,n);}
+    SkillAimPreview guide;
     internal void PlayerHud() {
         var u=game.Player;var a=u.actor;var p=a.Progression;var s=a.Skills;
         if(!a || !p || !s || game.structures.MatchEnded || game.progression.ShopOpen)return;
@@ -88,6 +90,7 @@ public sealed partial class LegionMatch {
         Text(new Rect(550,12,180,31),(sec/60).ToString("00")+":"+(sec%60).ToString("00"),22,Color.white);
         Text(new Rect(550,41,180,22),Enabled ? tiers[difficulty]+"   ·   第 "+game.structures.Waves+" 波" : "自由练习",13,soft);
         TravelControls(a);
+        game.progression.PlanHud(p);
         if(Enabled && Press(new Rect(1010,14,119,41),"战况  F9",soft))Toggle();
         if(Press(new Rect(1139,14,127,41),"暂停  Esc",soft))game.Pause(true);
 #if UNITY_WEBGL
@@ -111,6 +114,7 @@ public sealed partial class LegionMatch {
                 if(cd>0){Fill(cell,new Color(0,0,0,.65f));Text(cell,Mathf.CeilToInt(cd).ToString(),18,Color.white);}
                 if(GUI.Button(cell,"",GUIStyle.none))p.UseItem(item.id);
             }
+            Bar(new Rect(494,703,406,4),p.NextExperience>0 ? (float)p.Experience/p.NextExperience : 1,gold);
             if(Press(new Rect(838,647,62,54),"跟随",soft))game.selection.rig.SetOverview(false);
             return;
         }
@@ -154,7 +158,7 @@ public sealed partial class LegionMatch {
             Box(cell,tone);
             if(skill.icon)GUI.DrawTexture(new Rect(x+4,644,44,44),skill.icon,ScaleMode.ScaleToFit);
             if(!usable)Fill(new Rect(x+4,644,44,44),new Color(.01f,.03f,.07f,.66f));
-            Text(new Rect(x+47,639,106,25),"QWE"[i]+"  "+skill.name.Split('/')[0],16,Color.white);
+            Text(new Rect(x+47,639,106,25),"QWE"[i]+"  "+ShortName(skill.name),16,Color.white);
             string note=cd>0 ? "冷却 "+cd.ToString("0.0")+"s" : !usable ? block : s.ArmedSlot==i ? "瞄准中" : skill.charges>0 ? "可用 ×"+s.Charges(i) : "可用";
             Text(new Rect(x+46,664,108,28),note,17,tone);
             Text(new Rect(x+2,674,46,20),"Lv."+p.Rank(i),13,Color.white);
@@ -174,6 +178,12 @@ public sealed partial class LegionMatch {
             GUI.Label(new Rect(344,502,612,84),tip,new GUIStyle(GUI.skin.label){fontSize=15,wordWrap=true,alignment=TextAnchor.MiddleLeft});
         } else {
             string hint=s.ArmedSlot>=0 ? s.Message : p.ActiveLabel();
+            if(s.ArmedSlot>=0){
+                if(!guide)guide=Object.FindObjectOfType<SkillAimPreview>();
+                if(guide && guide.PreviewValid)hint=(guide.Resolved ? "锁定 "+guide.Resolved.label+"   " : "")+
+                    (guide.Distance>0 ? guide.Distance.ToString("0.0")+" 米   " : "")+"左键施放   右键取消";
+                else if(guide && !string.IsNullOrEmpty(guide.Reason))hint=guide.Reason+"   右键取消";
+            }
             if(p.SkillPoints>0 && s.ArmedSlot<0)hint="技能点 "+p.SkillPoints+"   ·   点击金色「升级」或按 Ctrl + Q / W / E";
             if(string.IsNullOrEmpty(hint))hint="右键移动或攻击    Ctrl + Q/W/E 加点    M 全图    Tab 选人    F10 开发者";
             Box(new Rect(331,563,638,29),line);

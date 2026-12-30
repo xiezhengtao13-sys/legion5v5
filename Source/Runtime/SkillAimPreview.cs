@@ -7,10 +7,13 @@ public sealed class SkillAimPreview : MonoBehaviour
     public GameObject circlePrefab,linePrefab,conePrefab;
     public bool PreviewValid { get; private set; }
     public Vector3 Destination { get; private set; }
+    public CombatUnit Resolved {get; private set;}
+    public float Distance {get; private set;}
     public string Reason { get; private set; }
     public int VisibleCount { get { return (range!=null && range.activeSelf ? 1 : 0)+(shape!=null && shape.activeSelf ? 1 : 0); } }
     GameObject range,shape;GameObject currentShape;
     int touchSlot=-1;
+    readonly System.Collections.Generic.List<Renderer> rangeParts=new System.Collections.Generic.List<Renderer>();
     MaterialPropertyBlock block;
     readonly System.Collections.Generic.List<Renderer> parts=new System.Collections.Generic.List<Renderer>();
     public void TouchPoint(int slot,Vector3 point,CombatUnit target) {
@@ -32,16 +35,22 @@ public sealed class SkillAimPreview : MonoBehaviour
         var actor=combat.Player.actor;var s=actor.Skills.CurrentSkill(slot);var origin=actor.Unit.transform.position;
         Vector3 direction,destination;CombatUnit target;string reason;
         bool geometry=actor.Skills.TryAim(slot,point,selected,out direction,out destination,out target,out reason);
-        Destination=destination;PreviewValid=geometry && (!s.restored || actor.Progression.Level>=s.required) && actor.Skills.Remaining(slot)<=0 && actor.Skills.Mana>=s.cost &&
-            !actor.Skills.Busy && !actor.Skills.Channeling && !actor.Skills.Spinning && !actor.Unit.AttackLocked && Time.time>=actor.Unit.silenceUntil && Time.time>=actor.Unit.tauntUntil;
-        Reason=reason;Color tint=PreviewValid ? ready : blocked;
+        Destination=destination;
+        Resolved=target;
+        string blocked=actor.Skills.BlockReason(slot);
+        if(actor.Skills.Remaining(slot)>0)blocked="冷却中";
+        PreviewValid=geometry && blocked.Length==0;
+        Reason=blocked.Length>0 ? blocked : reason;
+        Color tint=PreviewValid ? ready : SkillAimPreview.blocked;
         if(s.range>0) { if(range==null) range=Instantiate(circlePrefab);Place(range,origin,Quaternion.identity,new Vector3(2*s.range,1,2*s.range),new Color(tint.r,tint.g,tint.b,.45f),0); }
         else if(range!=null) range.SetActive(false);
         bool targeted=s.mode=="target" || s.mode=="strike" || s.mode=="bounce" || s.mode=="drain" || s.mode=="chain" || s.mode=="thunder" || s.mode=="wind";
         bool line=s.mode=="line" || s.mode=="dash" || s.mode=="axe" || s.mode=="double" || s.mode=="bolt" || s.mode=="cannon" || s.mode=="triple" || s.mode=="bind" || s.mode=="pierce" || s.mode=="charge";
         bool cone=s.mode=="cone" || s.mode=="cleave" || s.mode=="net";
+        Distance=targeted && target ? LegionMatch.Dist(origin,target.transform.position) :
+            line && s.mode!="charge" && s.mode!="dash" || cone ? s.range : LegionMatch.Dist(origin,destination);
         var prefab=line ? linePrefab : cone ? conePrefab : circlePrefab;
-        if(currentShape!=prefab) { Retire(shape);shape=null;currentShape=prefab; }
+        if(currentShape!=prefab) { Retire(shape);parts.Clear();shape=null;currentShape=prefab; }
         if(shape==null) shape=Instantiate(prefab);
         var rotation=Quaternion.LookRotation(direction.sqrMagnitude>.0001f ? direction : actor.Unit.transform.forward);
         if(line) Place(shape,origin,rotation,new Vector3(s.width,1,s.mode=="charge" || s.mode=="dash" ? Vector3.Distance(origin,destination) : s.range),tint,0);
@@ -56,11 +65,12 @@ public sealed class SkillAimPreview : MonoBehaviour
     void Place(GameObject root,Vector3 point,Quaternion rotation,Vector3 scale,Color tint,float angle) {
         root.SetActive(true);root.transform.SetPositionAndRotation(point+Vector3.up*.2f,rotation);root.transform.localScale=scale;
         if(block==null)block=new MaterialPropertyBlock();block.SetColor("_Color",tint);block.SetFloat("_Angle",angle);
-        root.GetComponentsInChildren<Renderer>(false,parts);
-        foreach(var r in parts) r.SetPropertyBlock(block);
+        var list=root==range ? rangeParts : parts;
+        if(list.Count==0)root.GetComponentsInChildren<Renderer>(false,list);
+        foreach(var r in list)if(r)r.SetPropertyBlock(block);
     }
-    void Hide() { if(range!=null) range.SetActive(false);if(shape!=null) shape.SetActive(false); }
-    public void Clear() { touchSlot=-1;testTarget=null;Retire(range);Retire(shape);range=shape=currentShape=null;manual=false;PreviewValid=false; }
+    void Hide() { Resolved=null;PreviewValid=false;Reason="";Distance=0;if(range!=null) range.SetActive(false);if(shape!=null) shape.SetActive(false); }
+    public void Clear() { Hide();touchSlot=-1;testTarget=null;Retire(range);Retire(shape);range=shape=currentShape=null;parts.Clear();rangeParts.Clear();manual=false;PreviewValid=false; }
     static void Retire(GameObject root) { if(root!=null) { root.SetActive(false);Destroy(root); } }
     void OnDisable() { Clear(); }
     void OnDestroy() { Clear(); }

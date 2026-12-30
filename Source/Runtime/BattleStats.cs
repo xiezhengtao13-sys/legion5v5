@@ -47,5 +47,13 @@ using UnityEngine;
     public Hero[] heroes;public Unit[] units;public Item[] items;public Monster[] monsters;public Spawn[] spawns;public Structure[] structureStats;public Skill[] skills;
     public string atlasPath;public int initialGold,goldPerTick;public float goldInterval,waveFirst,waveInterval,experienceRadius,leashRadius,regenLevelSeconds,blueDuration,redDuration;
     public Hero ForHero(string hero,string weapon) { return heroes.First(h=>h.hero==hero && h.weapon==weapon); }
-    public Item FindItem(string id) { return items.FirstOrDefault(i=>i.id==id); }
+    [NonSerialized] Item[] indexed;
+    [NonSerialized] System.Collections.Generic.Dictionary<string,Item> byId;
+    public Item FindItem(string id) {
+        if(indexed!=items || byId==null){
+            indexed=items;byId=new System.Collections.Generic.Dictionary<string,Item>();
+            foreach(var item in items)byId[item.id]=item;
+        }
+        return id!=null && byId.TryGetValue(id,out var value) ? value : null;
+    }
 }

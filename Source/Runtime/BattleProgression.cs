@@ -22,7 +22,7 @@ public sealed partial class BattleProgression : MonoBehaviour
         if(!(Data.heroes.Length==50 && Data.skills.Length==30 || Data.heroes.Length==328 && Data.skills.Length==198) || Data.monsters.Length!=13 || Data.spawns.Length!=34 || Data.items.Any(i=>i.cost<0 || i.sell>i.cost)) throw new Exception("Invalid battle growth/equipment data");
     }
     public void PrepareRound() {
-        EndRound();if(!Enabled) return;
+        EndRound();planned=null;filter=-1;if(!Enabled) return;
         StartedAt=Time.time;nextGold=Time.time+Data.goldInterval;rewarded.Clear();
         combat.structures.rules.waveFirst=Data.waveFirst;combat.structures.rules.waveInterval=Data.waveInterval;
         combat.World.Died+=RewardDeath;
@@ -69,10 +69,14 @@ public sealed partial class BattleProgression : MonoBehaviour
         } else if(source.actor!=null && source.actor.Progression!=null) source.actor.Progression.Earn(0,gold);
         if(victim.kind==CombatUnit.Kind.Monster && source.actor!=null && source.actor.Progression!=null && source.Alive && (victim.nativeId=="47001" || victim.nativeId=="47003")) source.actor.Progression.GiveBuff(victim.nativeId=="47003");
     }
-    public bool InShop(CombatUnit u) { return combat.structures.Units.Any(f=>f.kind==CombatUnit.Kind.Fountain && f.team==u.team && FlatDistance(f.transform.position,u.transform.position)<=combat.structures.rules.fountainRadius); }
+    public bool InShop(CombatUnit u) {
+        foreach(var f in combat.structures.Units)
+            if(f.kind==CombatUnit.Kind.Fountain && f.team==u.team && FlatDistance(f.transform.position,u.transform.position)<=combat.structures.rules.fountainRadius)return true;
+        return false;
+    }
     public void SetShop(bool value) { ShopOpen=value && Enabled && combat.RoundActive;if(ShopOpen) {
             combat.Player.actor.Stop();combat.skills.CancelAim();combat.Sight?.CancelEye();
-            sellSlot=-1;shopNotice="";
+            sellSlot=-1;shopNotice="";if(planned!=null)Choose(planned);
         } }
     static float FlatDistance(Vector3 a,Vector3 b) { a.y=b.y=0;return Vector3.Distance(a,b); }
     public bool PointerOverHud(Vector2 gui) { return Enabled && (combat.Player && combat.Player.actor && combat.Player.actor.Progression && combat.Player.actor.Progression.ActiveLabel().Length>0 && new Rect(335,104,640,33).Contains(gui) || new Rect(335,14,640,86).Contains(gui) || new Rect(990,153,275,230).Contains(gui) || ShopOpen && new Rect(335,108,930,449).Contains(gui)); }

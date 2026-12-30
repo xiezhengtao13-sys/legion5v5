@@ -34,6 +34,28 @@ public sealed class EditorBattleCheck : MonoBehaviour {
         Debug.Log("Battle QA complete");
         EditorApplication.Exit(0);
     }
+    // Fixed game clock for repeatable play-mode load. This bypasses GPU work.
+    IEnumerator Stress(CombatDemo game){
+        Time.captureDeltaTime=1f/30;
+        var timer=System.Diagnostics.Stopwatch.StartNew();
+        int collections=GC.CollectionCount(0);
+        for(int i=0;i<=10800;i++){
+            if(i%900==0){
+                Debug.Log($"Soak t={i/30} ms={timer.ElapsedMilliseconds} units={game.World.Count} enemies={game.Enemies.Count} hits={game.HitsDelivered} fx={game.effects.ActiveCount}/{game.effects.Spawned} shots={game.ProjectileCount} gc={GC.CollectionCount(0)-collections} managedKB={GC.GetTotalMemory(false)/1024} objects={FindObjectsOfType<Transform>().Length} end={game.structures.MatchEnded}");
+                collections=GC.CollectionCount(0);timer.Restart();
+            }
+            if(i%360==0){
+                int idx=0;
+                foreach(var h in game.Heroes){
+                    if(h.Unit.Alive && h.Agent && h.Agent.isOnNavMesh)
+                        h.Agent.Warp(new Vector3(h.Unit.team==0 ? -2.5f : 2.5f,0,(idx++%5)-2));
+                }
+            }
+            yield return null;
+        }
+        Time.captureDeltaTime=0;
+        Require(game.effects.Spawned>100 && !game.structures.MatchEnded,"sustained combat load");
+    }
     IEnumerator Check(){
 #if UNITY_WEBGL
         var pilot=FindObjectOfType<WebPilot>();if(pilot)pilot.enabled=false;
@@ -42,6 +64,14 @@ public sealed class EditorBattleCheck : MonoBehaviour {
         var game=FindObjectOfType<CombatDemo>();
         var menu=game.selection;
         Require(menu.Select(0) && menu.EnterMap() && game.Heroes.Count==10,"full lineup");
+        if(Environment.GetCommandLineArgs().Contains("-stressFight")){
+            var load=Stress(game);
+            while(load.MoveNext())yield return load.Current;
+            menu.OpenMenu();
+            yield return null;
+            Require(game.World.Count==0 && game.effects.ActiveCount==0 && game.ProjectileCount==0,"no combat objects after exiting battle");
+            Require(menu.Select(0) && menu.EnterMap() && game.Heroes.Count==10,"second full lineup");
+        }
         game.enabled=false; // Explicitly step this match to prevent bots moving the test subjects.
         var a=game.Player.actor;
         var b=game.Legion.bots.First(x=>x.actor.Unit.team==1).actor;
@@ -51,8 +81,19 @@ public sealed class EditorBattleCheck : MonoBehaviour {
         var end=data.items.First(i=>i.ingredients.Any(k=>data.FindItem(k).ingredients.Length>0));
         var part=data.FindItem(end.ingredients.First(k=>data.FindItem(k).ingredients.Length>0));
         var leaf=data.FindItem(part.ingredients.First());
-        Require(p.Buy(leaf.id) && p.Quote(end.id,out var price,out var slots,out _) &&
+        var repeat=new BattleData.Item {cost=leaf.cost*2+10,ingredients=new[]{leaf.id,leaf.id}};
+        Require(p.Buy(leaf.id) && p.Price(repeat,out int mask)==leaf.cost+10 && mask==1,"single component cannot pay twice");
+        Require(p.Buy(leaf.id) && p.Price(repeat,out mask)==10 && mask==3 && p.Sell(1),"two identical components use separate slots");
+        Require(p.Quote(end.id,out var price,out var slots,out _) &&
             price==end.cost-leaf.cost && slots.Length==1 && p.Buy(end.id) && p.Inventory.Single()==end.id,"nested component credit");
+        bool quotes=true;
+        foreach(var item in data.items){
+            int due=p.Price(item,out mask);
+            p.Quote(item.id,out int quoted,out var used,out _);
+            if(quoted!=due || due<0 || due>item.cost || used.Length!=used.Distinct().Count() ||
+               used.Any(slot=>slot<0 || slot>=p.Inventory.Count || (mask&(1<<slot))==0))quotes=false;
+        }
+        Require(quotes,"catalog price and consumed slots");
         var v=game.Sight;
         var origin=new Vector3(3.5f,0,.5f);
         Require(v.Buy(b) && b.Agent.Warp(origin) && v.Place(b,origin,true),"enemy ward deployed");
