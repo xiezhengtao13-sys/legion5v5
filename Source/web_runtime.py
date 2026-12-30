@@ -28,5 +28,21 @@ for script in source.glob('*.cs'):
     text=text.replace('Font.CreateDynamicFontFromOSFont("Microsoft YaHei",20)','Resources.Load<Font>("LegionUI")')
     text=text.replace('Path.GetDirectoryName(Application.dataPath)','Application.persistentDataPath')
     if p.name=='MapLoadoutSelection.cs':
-        text=text.replace('var args=new string[0];','WebGLInput.captureAllKeyboardInput=false;\n        var args=new string[0];')
+        text=text.replace('var args=new string[0];','#if !UNITY_EDITOR\n        WebGLInput.captureAllKeyboardInput=false;\n#endif\n        var args=new string[0];')
+    # The editor uses special placeholder objects for missing components.
+    if p.name in ('HeroActor.cs','CombatDemo.cs','CombatUnit.cs'):
+        import re
+        def editor_missing(match):
+            statement,lookup,kind,create=match.group(0),*match.groups()
+            check=f'{lookup} is var found{kind} && found{kind} ? found{kind} : {create}'
+            return f'#if UNITY_EDITOR\n{statement.replace(lookup+" ?? "+create,check)}\n#else\n{statement}\n#endif'
+        text=re.sub(r'^.*?([\w.]*GetComponent<([A-Za-z]+)>\(\)) \?\? ([\w.]*AddComponent<\2>\(\)).*$',editor_missing,text,flags=re.M)
     p.write_text(text,'utf8')
+
+# The isolated build only uses Unity's built-in bundle downloader.
+import json
+manifest=web/'Packages/manifest.json'
+modules=json.loads(manifest.read_text(encoding='utf8'))
+for key in ('assetbundle','unitywebrequest','unitywebrequestassetbundle'):
+    modules['dependencies']['com.unity.modules.'+key]='1.0.0'
+manifest.write_text(json.dumps(modules,indent=2)+'\n',encoding='utf8')

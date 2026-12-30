@@ -8,22 +8,66 @@ const storage={
   put(k,v){try{localStorage.setItem("legion/"+k,v)}catch{}}
 };
 const handheld=matchMedia("(pointer:coarse)").matches || (navigator.maxTouchPoints>1 && !matchMedia("(hover:hover) and (pointer:fine)").matches);
-let smooth=storage.read("smooth",handheld?"1":"0")==="1";
+// Preserve the two original settings and add an explicit power-saving mode.
+let quality=Number(storage.read("quality",storage.read("smooth",handheld?"1":"0")));
+if(![0,1,2].includes(quality))quality=handheld?1:0;
+const modes=[
+  ["高清",1280,"1280 × 720，点击切换流畅"],
+  ["流畅",960,"动态分辨率 · 30 帧上限，点击切换省电"],
+  ["省电",768,"768 × 432 · 20 帧上限，点击切换高清"]
+];
 const send=msg=>window.legion?.SendMessage("LegionWebInput","InputEvent",msg);
-let small=false,slowSamples=0,fastSamples=0,lastSample=0;
+// The cover samples the browser before Unity starts, only when diagnostics are open.
+let baseline=0,probeFrame=0;
+function measureDisplay(){
+  cancelAnimationFrame(probeFrame);
+  if(running||play.disabled||el("meter").getAttribute("aria-pressed")!=="true")return;
+  const start=performance.now();let frames=0;
+  el("stats").hidden=false;
+  el("stats").textContent="正在测量页面刷新率…";
+  const step=now=>{
+    if(play.disabled||running||document.hidden||el("meter").getAttribute("aria-pressed")!=="true"){
+      el("stats").hidden=true;return;
+    }
+    frames++;
+    if(now-start<1800){probeFrame=requestAnimationFrame(step);return}
+    baseline=Math.round(1000*frames/(now-start));
+    el("stats").textContent="启动前页面刷新率约 "+baseline+" FPS";
+  };
+  probeFrame=requestAnimationFrame(step);
+}
+let small=false,autoSaver=false,slowSamples=0,fastSamples=0,lastSample=0;
+function setAutoSaver(active){
+  autoSaver=active;
+  slowSamples=fastSamples=0;
+  document.body?.classList.toggle("saver",active);
+  send(active?"quality,2":"quality,1");
+}
 function sampleQuality(state,heap){
-  if(!state.playing || !state.fps){
-    el("meter").textContent="5v5 峡谷";el("stats").hidden=true;
+  const belowOne=state.fps===0 && state.slow>1000;
+  if(!state.playing || (!state.fps && !belowOne)){
+    if(el("meter").textContent!=="5v5 峡谷")el("meter").textContent="5v5 峡谷";
+    if(!el("stats").hidden)el("stats").hidden=true;
     slowSamples=fastSamples=0;return;
   }
   if(performance.now()-lastSample<1400)return;
   lastSample=performance.now();
-  el("meter").textContent=state.fps+" FPS";
+  const rate=(belowOne?"<1":state.fps)+" FPS"+(autoSaver?" · 自动省电":"");
+  el("meter").textContent=rate;
   el("stats").hidden=el("meter").getAttribute("aria-pressed")!=="true";
-  el("stats").textContent=state.fps+" FPS  ·  "+canvas.width+"×"+canvas.height+"  ·  WASM 堆 "+Math.round(heap/1048576)+" MiB";
-  if(!smooth)return;
-  slowSamples=state.fps<24 ? slowSamples+1 : 0;
+  el("stats").textContent=rate+"  ·  "+canvas.width+"×"+canvas.height+"  ·  WASM 堆 "+Math.round(heap/1048576)+" MiB";
+  if(baseline>0)el("stats").title="启动前页面刷新率约 "+baseline+" FPS";
+  if(quality!==1)return;
+  // Wait for sustained pressure at the lower resolution before limiting particles
+  // and frame rate. A steady 20 FPS is the best the saver can report.
+  if(autoSaver){
+    fastSamples=state.fps>=19 && state.slow<85 ? fastSamples+1 : 0;
+    if(fastSamples>=12)setAutoSaver(false);
+    return;
+  }
+  slowSamples=state.fps<(small?16:24) ? slowSamples+1 : 0;
   fastSamples=state.fps>=29 && state.slow<70 ? fastSamples+1 : 0;
+  if(small && slowSamples>=3){setAutoSaver(true);return}
   if((!small && slowSamples>=2) || (small && fastSamples>=8)){
     small=!small;slowSamples=fastSamples=0;resizeGame();
   }
@@ -32,19 +76,23 @@ el("meter").onclick=()=>{
   const next=el("meter").getAttribute("aria-pressed")!=="true";
   el("meter").setAttribute("aria-pressed",String(next));lastSample=0;
   if(!next)el("stats").hidden=true;
+  else if(!running)measureDisplay();
 };
 function resizeGame(){
-  const width=!smooth?1280:small?768:960;
+  const width=small?768:modes[quality][1];
   if(canvas.width!==width){canvas.width=width;canvas.height=width*9/16}
 }
 function applyQuality(){
-  el("quality").textContent=smooth?"流畅":"高清";
-  el("quality").title=smooth?"自适应分辨率 · 30 帧上限，点击切换高清":"1280 × 720，点击切换流畅";
-  small=false;slowSamples=fastSamples=0;resizeGame();
-  send("quality,"+Number(smooth));
+  el("quality").textContent=modes[quality][0];
+  el("quality").title=modes[quality][2];
+  el("quickQuality").textContent=modes[quality][0];
+  el("quickQuality").title=modes[quality][2];
+  document.body?.classList.toggle("saver",quality===2);
+  small=autoSaver=false;slowSamples=fastSamples=0;resizeGame();
+  send("quality,"+quality);
 }
 applyQuality();
-el("quality").onclick=()=>{smooth=!smooth;storage.put("smooth",Number(smooth));applyQuality()};
+el("quickQuality").onclick=el("quality").onclick=()=>{quality=(quality+1)%modes.length;storage.put("quality",quality);applyQuality()};
 function fail(error) {
   console.error(error);
   el("cover").hidden=false;bar.hidden=true;play.hidden=false;play.disabled=false;
@@ -71,18 +119,18 @@ canvas.addEventListener("keydown",e=>{
   if(["Tab","Space","F9","F10"].includes(e.code)||e.ctrlKey&&["KeyQ","KeyW","KeyE"].includes(e.code))e.preventDefault();
 });
 async function init(){
-  const info=await fetch("build.json?v=3",{cache:"no-cache"});
+  const info=await fetch("build.json?v=5",{cache:"no-cache"});
   if(!info.ok)throw Error("无法获取游戏版本");
   build=await info.json();
-  if(build.format!==3)throw Error("版本正在更新");
+  if(build.format!==4)throw Error("版本正在更新");
   const loader=document.createElement("link");
   loader.rel="preload";loader.as="script";loader.href="Build/"+build.loader;
   document.head.append(loader);
   play.disabled=false;
   play.onclick=()=>start().catch(fail);
   const caption=()=>{if(play.disabled)return;
-    statusLine.textContent=(preloaded>=build.bytes?"资源已缓存":(preloaded?"还需加载 ":"首次加载约 ")+MB(build.bytes-preloaded)+" MiB")+
-      (handheld?"　·　建议横屏":"　·　支持键鼠和触屏")};
+    statusLine.textContent=(preloaded>=build.bytes?"资源已缓存":(preloaded?"还需加载 ":"启动资源约 ")+MB(build.bytes-preloaded)+" MiB")+
+      "　·　英雄按需加载"};
   caption();
   try{
     cache=await caches.open("legion-5v5-chunks-v2");
@@ -101,7 +149,7 @@ async function start(){
   probe?.getExtension("WEBGL_lose_context")?.loseContext();
   if(!window.DecompressionStream||!probe)
     throw Error("需要支持 WebGL 2 和解压缩的新版浏览器");
-  play.disabled=true;play.hidden=true;bar.hidden=false;
+  el("stats").hidden=true;play.disabled=true;play.hidden=true;bar.hidden=false;
   const urls=[],progress=new Map();
   let dataBytes;
   let last=0,initializing=false;
@@ -148,7 +196,7 @@ async function start(){
     let next=0;
     const jobs=[];
     const fill=()=>{
-      while(next<file.parts.length&&jobs.length<(handheld?3:4))
+      while(next<file.parts.length&&jobs.length<(handheld?2:4))
         jobs.push(chunk(file.parts[next++]).then(data=>({data}),error=>({error})));
     };
     fill();
@@ -195,7 +243,7 @@ async function start(){
         return {parsedBody};
       },
       streamingAssetsUrl:"StreamingAssets",
-      productName:"Legion5v5",companyName:"Legion",productVersion:"0.3.0",
+      productName:"Legion5v5",companyName:"Legion",productVersion:"0.5.0",
       matchWebGLToCanvasSize:false,devicePixelRatio:1,
       showBanner:(text,kind)=>{if(kind==="error")fail(Error("游戏启动异常")); console.warn(text)}
     },p=>{

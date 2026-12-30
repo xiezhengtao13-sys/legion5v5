@@ -4,16 +4,16 @@
   let enabled=storage.read("touch",handheld?"1":"0")==="1",active=false;
   const powers=Array.from("QWE",(letter,i)=>{
     const box=document.createElement("div");box.className="power p"+i;
-    box.innerHTML='<button class="spell"><b>'+letter+'</b><span></span><small></small></button><button class="plus" hidden>+</button>';
+    box.innerHTML='<button class="spell"><b>'+letter+'</b><span></span><small></small></button><button class="plus" hidden>升级</button>';
     el("skills").append(box);
     const btn=box.firstElementChild,plus=box.lastElementChild;
     plus.setAttribute("aria-label","升级 "+letter);
     plus.onclick=()=>{if(active)send("plus,"+i)};
     return {btn,plus,box,letter,full:0,name:""};
   });
-  let walk=null,spell=null,repeat=0,attackId=null,queued=0;
+  let walk=null,spell=null,repeat=0,attackId=null,queued=0,warnUntil=0;
   function stopWalk(){
-    if(walk)send("reset");
+    if(walk)send("walk,0,0,0");
     walk=null;stick.firstElementChild.style.transform="";
     stick.classList.remove("moving");
   }
@@ -26,7 +26,7 @@
       spell.btn.classList.remove("pressed");
       if(abort)send("cancel");
     }
-    spell=null;aim.hidden=hint.hidden=cancel.hidden=true;
+    spell=null;aim.hidden=hint.hidden=cancel.hidden=true;warnUntil=0;
   }
   function reset(){
     cancelAnimationFrame(queued);queued=0;
@@ -45,8 +45,10 @@
   function guidance(){
     if(!spell)return;
     const {dx,dy,target,valid}=spell;
-    const text=spell.cancel?"松手取消":(target?"锁定 · "+target:!dx&&!dy?"松开自动施放":"松开施放 · 拖到红区取消");
-    hint.textContent=valid===false&&!spell.cancel?"当前无法施放":text;
+    const distance=Math.min(100,Math.round(100*Math.hypot(dx,dy)));
+    const text=spell.cancel?"松手取消":(target?"锁定 · "+target:!dx&&!dy?"松开自动施放":"瞄准 "+distance+"% · 松手施放");
+    const message=valid===false&&!spell.cancel?"当前无法施放":text;
+    if(hint.textContent!==message)hint.textContent=message;
     hint.classList.toggle("warn",spell.cancel||valid===false);
     aim.classList.toggle("invalid",valid===false);
   }
@@ -60,9 +62,15 @@
     if(pad.hidden===visible)pad.hidden=!visible;
     if(!visible)return;
     pad.classList.toggle("down",!active);
-    if(spell&&state.aiming){
+    const points=el("skillPoints");
+    points.hidden=!active||!state.points||!!spell;
+    if(!points.hidden){
+      const caption="技能点 "+state.points+(state.plus.some(Boolean)?" · 点金色「升级」":" · 暂无可升级技能");
+      if(points.textContent!==caption)points.textContent=caption;
+    }
+    if(spell&&!spell.cancel&&state.aiming&&state.slot===spell.slot){
       spell.target=state.target;spell.valid=state.valid;guidance();
-    }else if(!spell){
+    }else if(!spell&&Date.now()>=warnUntil){
       hint.hidden=!state.note;
       if(state.note){
         hint.classList.remove("warn");
@@ -73,9 +81,12 @@
       const {btn,plus,box,letter}=power;
       const cd=state.cooldown[i],noMana=!!state.cost?.[i];
       const name=(state.skill[i]||letter).split("/")[0];
-      const line=cd>0?(cd/10).toFixed(1):cd<0?(-cd)+"级":noMana?"资源不足":name.slice(0,4);
+      const reason=state.blocked?.[i]??(noMana?"资源不足":"");
+      const ready=cd===0&&!reason&&active;
+      const line=cd>0?(cd/10).toFixed(1):cd<0?(-cd)+"级":reason||name.slice(0,4);
       if(btn.children[1].textContent!==line)btn.children[1].textContent=line;
-      const level="Lv."+state.rank[i];
+      const level=cd>0?"冷却中":cd<0?"解锁":ready?"可用 · "+state.rank[i]+"级":"Lv."+state.rank[i];
+      power.block=cd>0?"冷却中":cd<0?-cd+" 级解锁":reason;
       if(btn.children[2].textContent!==level)btn.children[2].textContent=level;
       if(name!==power.name){btn.setAttribute("aria-label",letter+" "+name);power.name=name;power.full=0}
       power.full=cd>0?Math.max(cd,power.full):0;
@@ -83,7 +94,13 @@
         power.last=cd;
         btn.style.setProperty("--cd",cd>0?Math.round(360*cd/power.full)+"deg":"0deg");
       }
-      box.classList.toggle("cool",cd!==0||noMana);
+      box.classList.toggle("cool",!ready);
+      box.classList.toggle("ready",ready);
+      if(power.status!==level){
+        power.status=level;
+        btn.setAttribute("aria-label",letter+" "+name+" "+level);
+        btn.setAttribute("aria-disabled",String(!ready));
+      }
       if(plus.hidden===state.plus[i])plus.hidden=!state.plus[i];
     });
   };
@@ -115,7 +132,8 @@
   function steer(e,first=false){
     if(walk?.id!==e.pointerId)return;
     const dx=e.clientX-walk.x,dy=e.clientY-walk.y,d=Math.hypot(dx,dy);
-    const k=d<walk.r*.105?0:Math.min(1,walk.r/d);
+    // Separate engage and release thresholds prevent stutter near neutral.
+    const k=d<walk.r*(walk.dx||walk.dy ? .075 : .125)?0:Math.min(1,walk.r/d);
     walk.dx=dx*k/walk.r;walk.dy=dy*k/walk.r;
     stick.firstElementChild.style.transform="translate3d("+dx*k+"px,"+dy*k+"px,0)";
     if(first)emit(walk,"walk",0,true);else schedule();
@@ -123,7 +141,12 @@
   bind(stick,e=>{
     if(walk)return;
     const b=stick.getBoundingClientRect();
-    walk={id:e.pointerId,x:b.left+b.width/2,y:b.top+b.height/2,r:b.width*.36};
+    let x=b.left+b.width/2,y=b.top+b.height/2;
+    // Allow a comfortable thumb rest near center without starting a walk.
+    if(e.pointerType==="touch" && Math.hypot(e.clientX-x,e.clientY-y)<b.width*.15){
+      x=e.clientX;y=e.clientY;
+    }
+    walk={id:e.pointerId,x,y,r:b.width*.36};
     stick.classList.add("moving");steer(e,true);
   },steer,e=>{if(walk?.id===e.pointerId)stopWalk()});
   el("halt").onclick=()=>{reset();send("stop")};
@@ -140,10 +163,12 @@
     const limitX=dx&&Number.isFinite(roomX)?(roomX-8)*d/Math.abs(dx):r;
     const limitY=dy&&Number.isFinite(roomY)?(roomY-8)*d/Math.abs(dy):r;
     const radius=Math.max(r*.35,Math.min(r,limitX,limitY));
-    const scale=d<r*.14?0:Math.min(r/radius,r/d);
+    const scale=d<r*(spell.manual ? .085 : .15)?0:Math.min(r/radius,r/d);
+    spell.manual=scale>0;
     spell.dx=dx*scale/r;spell.dy=dy*scale/r;
     const was=spell.cancel;
-    spell.cancel=d>r*1.62||Math.hypot(e.clientX-box.x,e.clientY-box.y)<box.r;
+    spell.cancel=d>r*(was?1.51:1.62)||Math.hypot(e.clientX-box.x,e.clientY-box.y)<box.r*(was?1.12:1);
+    if(was!==spell.cancel){spell.target="";spell.valid=undefined}
     aim.classList.toggle("cancel",spell.cancel);
     cancel.classList.toggle("hot",spell.cancel);
     aim.firstElementChild.style.transform="translate3d("+dx*scale+"px,"+dy*scale+"px,0)";
@@ -156,6 +181,12 @@
   }
   powers.forEach(({btn},i)=>bind(btn,e=>{
     if(spell)return;
+    if(powers[i].block){
+      hint.textContent=powers[i].block;hint.hidden=false;warnUntil=Date.now()+800;
+      hint.classList.add("warn");
+      return;
+    }
+    stopAttack();
     const rect=pad.getBoundingClientRect(),r=Math.min(94,rect.width*.10);
     cancel.hidden=false;
     const zone=cancel.getBoundingClientRect();
@@ -165,8 +196,9 @@
     btn.classList.add("pressed");aim.hidden=hint.hidden=false;point(e);
   },point,(e,aborted)=>{
     if(spell?.id!==e.pointerId)return;
+    if(aborted){stopAim();return}
     point(e,true);
-    const cast=active&&!aborted&&!spell.cancel;
+    const cast=active&&!spell.cancel;
     if(cast)emit(spell,"skill",i,true);
     stopAim(!cast);
   }));

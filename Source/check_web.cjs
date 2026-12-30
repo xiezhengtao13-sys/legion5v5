@@ -19,6 +19,16 @@ for(const name of ["code","data","framework"]){
   if(name==="framework")assert(raw.includes("LegionReceive"));
 }
 assert.equal(total,build.bytes);
+assert.equal(build.format,4);
+const heroes=JSON.parse(read("Heroes/index.json"));
+assert.equal(Object.keys(heroes).length,65);
+for(const [id,entry] of Object.entries(heroes)){
+  assert(entry.name.startsWith("hero"+id+"-"));
+  const data=read("Heroes/"+entry.name);
+  assert(data.subarray(0,7).equals(Buffer.from("UnityFS")));
+  assert.equal(data.length,entry.bytes);
+  assert.equal(crypto.createHash("sha256").update(data).digest("hex"),entry.hash);
+}
 assert(read("Build/"+build.loader).includes("takeVerifiedData"));
 console.log("Verified all chunks, WebAssembly and input bridge:",total,"bytes");
 class UI {
@@ -51,6 +61,13 @@ window.LegionReceive(JSON.stringify({...frame,cooldown:[139,0,-4]}));
 assert.equal(el("skills").firstElementChild.firstElementChild.children[1].textContent,"13.9");
 assert.equal(el("skills").lastElementChild.firstElementChild.children[1].textContent,"4级");
 window.LegionReceive(JSON.stringify(frame));
+assert.equal(el("skills").firstElementChild.firstElementChild.children[2].textContent,"可用 · 1级");
+window.LegionReceive(JSON.stringify({...frame,points:1,blocked:["沉默","",""]}));
+assert(!el("skillPoints").hidden);
+const muted=el("skills").firstElementChild.firstElementChild;
+const before=events.length;muted.act("down",9);muted.act("up",9);
+assert.equal(before,events.length);
+window.LegionReceive(JSON.stringify(frame));
 const stick=el("stick"),skill=el("skills").firstElementChild.firstElementChild;
 stick.act("down",11,520,300);
 skill.act("down",22);
@@ -70,13 +87,24 @@ skill.act("move",28,624,300);
 assert(events.includes("aim,0,1000,0"));
 skill.act("cancel",28);window.innerWidth=undefined;
 skill.act("down",25);skill.act("up",25);assert.equal(events.at(-1),"skill,0,0,0");
-stick.act("up",11);assert.equal(events.at(-1),"reset");
+stick.act("up",11);assert.equal(events.at(-1),"walk,0,0,0");
 el("attack").act("down",12);el("attack").act("up",12);assert.equal(events.at(-1),"attack");
 el("skills").firstElementChild.lastElementChild.onclick();assert.equal(events.at(-1),"plus,0");
 stick.act("down",54,400,300);skill.act("down",60);
 window.events.blur();
 assert.equal(events.at(-1),"reset");
 skill.act("up",60,330,300);assert.equal(casts(),2);
+// Releasing the movement thumb must preserve an independently held spell.
+stick.act("down",71,490,300);skill.act("down",72);
+stick.act("up",71);assert.equal(events.at(-1),"walk,0,0,0");
+skill.act("move",72,399,300);
+assert.equal(events.at(-1),"cancel");
+skill.act("up",72,394,300);assert.equal(casts(),2);
+skill.act("down",73);skill.act("move",73,400,300);
+skill.act("move",73,345,300);skill.act("up",73,345,300);
+assert.equal(events.at(-1),"skill,0,750,0");
+el("attack").act("down",80);skill.act("down",81);
+skill.act("cancel",81);el("attack").act("up",80);
 window.LegionReceive(JSON.stringify({...frame,battle:false}));
 assert(el("pad").hidden);assert.equal(events.at(-1),"reset");
 console.log("Passed: simultaneous move and aim, drag distance, cancel, tap, stop, attack, upgrade and HUD exit");

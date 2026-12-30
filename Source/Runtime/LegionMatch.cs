@@ -43,6 +43,19 @@ public sealed partial class LegionMatch {
         position=GUI.Toolbar(new Rect(692,65,398,38),position,roles,style);
         Fill(new Rect(693+position*66.33f,100,64,3),mint);
     }
+    MapLoadoutSelection.Loadout Choose(HashSet<string> used,int team,int role) {
+        var list=pools[role];
+        var candidates=Enumerable.Range(0,list.Length).Select(i=>list[(2*lineup+team+i)%list.Length]);
+        if(lineup==7 && team==1 || lineup==8 && team==0)candidates=new[]{special[role]}.Concat(candidates);
+        var id=candidates.First(h=>!used.Contains(h) && profiles.ContainsKey(h) && game.selection.loadouts.Any(s=>s.heroId==h));
+        used.Add(id);
+        return game.selection.loadouts.First(s=>s.heroId==id);
+    }
+    internal IEnumerable<MapLoadoutSelection.Loadout> Roster(string player) {
+        var used=new HashSet<string>{player};
+        if(Enabled)for(int team=0;team<2;team++)for(int role=0;role<5;role++)
+            if(team!=0 || role!=position)yield return Choose(used,team,role);
+    }
     public void Begin() {
         game.World.Died+=Death;
         pendingLane=occupied=position;observeAt=0;swapAfter=0;
@@ -57,12 +70,8 @@ public sealed partial class LegionMatch {
                 game.Player.spawn=pad.position;
             for(int role=0;role<5;role++) {
                 if(team==0 && role==position) continue;
-                var list=pools[role];
-                var candidates=Enumerable.Range(0,list.Length).Select(i=>list[(2*lineup+team+i)%list.Length]);
-                if(lineup==7 && team==1 || lineup==8 && team==0)candidates=new[]{special[role]}.Concat(candidates);
-                var id=candidates.First(h=>!used.Contains(h) && profiles.ContainsKey(h) && game.selection.loadouts.Any(s=>s.heroId==h));
-                used.Add(id);
-                var look=game.selection.loadouts.First(s=>s.heroId==id);
+                var look=Choose(used,team,role);
+                var id=look.heroId;
                 var p=home[team]+axis*(2+role%2)+Vector3.Cross(axis,Vector3.up)*(role-2)*1.25f;
                 if(!NavMesh.SamplePosition(p,out var hit,6,NavMesh.AllAreas)) throw new Exception("No walkable fountain "+team);
                 var actor=game.SpawnHero(look,team,hit.position,look.heroName);

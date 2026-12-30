@@ -44,26 +44,25 @@ public sealed partial class TeamVision {
         internal HeroActor owner;
         internal int team;
         internal Vector3 point;
-        internal float expires,hideAt;
+        internal float expires;
         internal GameObject obj;
     }
     internal sealed class Pouch {
-        internal int count,placed,cleared,scans,hits,shots,begins,interrupts,approaches,checks,discoveries;
+        internal int count,placed,cleared,hits,shots,begins,interrupts,approaches;
         internal string reason="待命";
         internal float reasonAt;
-        internal float active,ready,finish;
+        internal float finish;
         internal Vector3 start,claim;
         internal int casts;
         internal float claimUntil;
         internal Eye removing,pursuit;
-        internal LineRenderer ring;
     }
     internal readonly List<Eye> eyes=new List<Eye>();
     internal readonly List<Vector3> sites=new List<Vector3>();
     readonly Dictionary<HeroActor,Pouch> bags=new Dictionary<HeroActor,Pouch>();
     readonly List<CombatUnit> towers=new List<CombatUnit>();
     internal Pouch Bag(HeroActor a)=>bags[a];
-    internal const float Duration=6,SweepCooldown=60,RemoveTime=2,RemoveRange=2.1f,ScanRange=5;
+    internal const float RemoveTime=2,RemoveRange=1.15f;
     internal int AreaCount=>art.areas.Length;
     internal int snap;
     internal float aimDistance;
@@ -93,7 +92,6 @@ public sealed partial class TeamVision {
     }
     void DisposeEyes() {
         foreach(var e in eyes)RetireEye(e);
-        foreach(var b in bags.Values)if(b.ring)UnityEngine.Object.Destroy(b.ring.gameObject);
         if(preview)UnityEngine.Object.Destroy(preview.gameObject);
         if(reach)UnityEngine.Object.Destroy(reach.gameObject);
         if(eyeMaterial)UnityEngine.Object.Destroy(eyeMaterial);
@@ -102,14 +100,10 @@ public sealed partial class TeamVision {
     }
     internal bool Detected(int team,Vector3 p) {
         if(team<0 || team>1)return false;
-        foreach(var pair in bags) {
-            var u=pair.Key.Unit;
-            if(u.team==team && pair.Value.active>Time.time && u.Alive && Dist(p,u.transform.position)<=ScanRange && ClearWall(u.transform.position,p))return true;
-        }
         foreach(var t in towers)if(t && t.team==team && t.Alive && Dist(p,t.transform.position)<=t.range && ClearWall(t.transform.position,p))return true;
         return false;
     }
-    internal bool Known(int side,Eye e)=>side==e.team || Time.time<e.hideAt && Lit(side,e.point) || Detected(side,e.point);
+    internal bool Known(int side,Eye e)=>e!=null && e.expires>Time.time;
     bool Message(HeroActor a,string s,bool ok=false) {
         if(a.Unit==game.Player){notice=s;noticeUntil=Time.time+2.2f;}
         return ok;
@@ -122,16 +116,6 @@ public sealed partial class TeamVision {
     }
     bool CanUse(HeroActor a)=>a.Unit.Alive && !game.Paused && !game.structures.MatchEnded &&
         !a.Unit.AttackLocked && Time.time>=a.Unit.silenceUntil && !a.Skills.Channeling && !a.Skills.Dashing;
-    internal bool Sweep(HeroActor a) {
-        var b=bags[a];
-        if(!CanUse(a) || b.ready>Time.time)return Message(a,"扫描暂不可用");
-        b.ready=Time.time+SweepCooldown;b.active=Time.time+Duration;b.scans++;
-        if(eyeMesh && a.Unit.team==0) {
-            if(!b.ring)b.ring=game.CreateRing("Detection",ScanRange,null);
-            b.ring.startColor=b.ring.endColor=new Color(1,.7f,.21f,.75f);
-        }
-        return Message(a,"扫描中   靠近敌眼并停留 2 秒排眼",true);
-    }
     internal bool Site(HeroActor a,Vector3 p,out Vector3 q) {
         q=p;
         if(Dist(a.transform.position,p)>EyeData.Reach+.001f)return false;
@@ -164,10 +148,10 @@ public sealed partial class TeamVision {
     internal bool Place(HeroActor a,Vector3 p,bool manual=false) {
         var b=bags[a];
         if(b.count==0)return Message(a,"请先在泉水购买侦查眼");
-        if(!CanUse(a))return Message(a,"现在无法插眼");
+        if(a.Travelling || !CanUse(a))return Message(a,"现在无法插眼");
         if(!ResolveSite(a,p,out var q,out var area,manual))return Message(a,"请选择 8 米内无阻挡的空地");
         b.count--;b.placed++;
-        var e=new Eye {owner=a,team=a.Unit.team,point=q,hideAt=Time.time+1.5f,expires=Time.time+EyeData.Duration};
+        var e=new Eye {owner=a,team=a.Unit.team,point=q,expires=Time.time+EyeData.Duration};
         eyes.Add(e);
         if(eyeMesh) {
             e.obj=new GameObject("侦查眼 61004",typeof(MeshFilter),typeof(MeshRenderer));
@@ -177,7 +161,7 @@ public sealed partial class TeamVision {
             var ring=game.CreateRing("Eye",.82f,e.obj.transform);
             ring.transform.localPosition=Vector3.up*.12f;
             ring.startColor=ring.endColor=e.team==0 ? Color.cyan : Color.red;
-            e.obj.SetActive(e.team==0);
+            e.obj.SetActive(true);
         }
         refresh=0;
         return Message(a,"侦查眼已部署   90 秒",true);
@@ -195,11 +179,6 @@ public sealed partial class TeamVision {
     internal sealed class Sighting {internal Vector3 point;internal float seen;}
     readonly List<Sighting>[] reports={new List<Sighting>(),new List<Sighting>()};
     internal int IntelCount(int side)=>reports[side].Count;
-    internal bool Scanning(int side,Vector3 p) {
-        foreach(var kv in bags)if(kv.Key.Unit.team==side && kv.Key.Unit.Alive && kv.Value.active>Time.time &&
-            Dist(kv.Key.transform.position,p)<=ScanRange && ClearWall(kv.Key.transform.position,p))return true;
-        return false;
-    }
     internal Sighting Lead(int team,Vector3 p,float range) {
         Sighting best=null;
         foreach(var s in reports[team]) {
@@ -216,7 +195,6 @@ public sealed partial class TeamVision {
                 var memory=Lead(team,e.point,.4f);
                 if(memory==null) {
                     memory=new Sighting{point=e.point};list.Add(memory);
-                    foreach(var pair in bags)if(pair.Key.Unit.team==team && pair.Value.active>Time.time && Dist(pair.Key.transform.position,e.point)<=ScanRange)pair.Value.discoveries++;
                 }
                 memory.seen=Time.time;
             }
@@ -247,7 +225,7 @@ public sealed partial class TeamVision {
             if(b.hits!=a.Unit.hitsReceived){CancelClear(a,b,"受到伤害");return;}
             if(b.shots!=a.Unit.shots || a.Skills.Casts!=b.casts){CancelClear(a,b,"攻击或施法");return;}
         }
-        if(!CanUse(a) || a.AttackTarget || a.Unit.WindingUp || a.Skills.Busy || !a.Navigable || a.Agent.velocity.sqrMagnitude>.1f) {
+        if(!CanUse(a) || a.Travelling || a.AttackTarget || a.Unit.WindingUp || a.Skills.Busy || !a.Navigable || a.Agent.velocity.sqrMagnitude>.1f) {
             CancelClear(a,b,"移动或战斗");return;
         }
         var target=b.removing ?? Threat(a,RemoveRange);
@@ -268,8 +246,6 @@ public sealed partial class TeamVision {
         for(int i=eyes.Count-1;i>=0;i--)if(Time.time>=eyes[i].expires){RetireEye(eyes[i]);eyes.RemoveAt(i);}
         foreach(var kv in bags) {
             var a=kv.Key;var b=kv.Value;var pos=a.transform.position;
-            if(!a.Unit.Alive)b.active=0;
-            if(b.ring) {b.ring.enabled=b.active>Time.time;b.ring.transform.position=pos+Vector3.up*.15f;}
             UpdateClear(a,b);
         }
         foreach(var e in eyes)Stamp(light[e.team],e.point,EyeData.Radius,false);
@@ -294,7 +270,6 @@ public sealed partial class TeamVision {
         var a=game.Player.actor;
         if(Input.GetKeyDown(KeyCode.G))Buy(a);
         if(game.progression.ShopOpen){CancelEye();return false;}
-        if(Input.GetKeyDown(KeyCode.X))Sweep(a);
         if(Input.GetKeyDown(KeyCode.Z))AimEye();
         if(!armed)return false;
         if(Input.GetMouseButtonDown(1) || Input.GetKeyDown(KeyCode.Q) || Input.GetKeyDown(KeyCode.W) || Input.GetKeyDown(KeyCode.E) || game.skills.ArmedSlot>=0) {CancelEye();return true;}

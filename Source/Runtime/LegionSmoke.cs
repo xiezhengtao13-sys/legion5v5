@@ -10,7 +10,7 @@ public sealed class LegionSmoke : MonoBehaviour {
     [Serializable] class Row {
         public string hero,role,state,id;
         public string[] branches;
-        public int setups,ambushes,trades,searches,wards,sweeps,removed,begins,interrupts,approaches,checks,discoveries;
+        public int setups,ambushes,trades,searches,wards,removed,begins,interrupts,approaches;
         public int forecasts,yields,kites,rescues,epicKills,escapes,redirects;
         public int team,level,gold,kills,deaths,revivals,cs,monsters,buildings,buys,upgrades,decisions,groups,focus,rotations,retreats,items,shots,finishes;
         public int[] spells;
@@ -18,7 +18,7 @@ public sealed class LegionSmoke : MonoBehaviour {
         public float travel,x,z,hp;
         public Row(LegionBrain b) {
             var a=b.actor;var p=a.Progression;
-            var bag=a.Combat.Sight.Bag(a);wards=bag.placed;sweeps=bag.scans;removed=bag.cleared;begins=bag.begins;interrupts=bag.interrupts;approaches=bag.approaches;checks=bag.checks;discoveries=bag.discoveries;
+            var bag=a.Combat.Sight.Bag(a);wards=bag.placed;removed=bag.cleared;begins=bag.begins;interrupts=bag.interrupts;approaches=bag.approaches;
             id=a.Loadout.heroId;branches=b.branches.Select(x=>x.Key+"="+x.Value).ToArray();
             setups=b.setups;ambushes=b.ambushes;trades=b.trades;searches=b.searches;
             forecasts=b.forecasts;yields=b.yields;kites=b.kites;rescues=b.rescues;epicKills=b.epicKills;escapes=b.escapes;redirects=a.Skills.BotRedirects;
@@ -93,9 +93,9 @@ public sealed class LegionSmoke : MonoBehaviour {
             Check(v.Place(warder,origin+Vector3.right*2) && v.Bag(warder).count==2,"ward place");
             var eye=v.eyes.Single();v.Update(true);
             Check(v.Known(1,eye) && Mathf.Abs(eye.expires-Time.time-90)<.01f,"ward visible window");
-            eye.hideAt=Time.time;hostile.Unit.invisibleUntil=Time.time+5;
-            Check(!v.Known(1,eye) && !game.Seen(0,hostile.Unit),"ordinary eye not true sight");
-            Check(v.Sweep(warder) && !v.Sweep(warder) && game.Seen(0,hostile.Unit) && warder.Attack(hostile.Unit),"scan target");
+            hostile.Unit.invisibleUntil=Time.time+5;
+            Check(v.Known(1,eye) && !game.Seen(0,hostile.Unit),"ordinary eye not true sight");
+            Check(!game.Seen(0,hostile.Unit) && !warder.Attack(hostile.Unit),"hidden target");
             hostile.Unit.stasisEnd=Time.time+2;
             Check(!game.Seen(0,hostile.Unit) && !game.CanDamage(warder.Unit,hostile.Unit),"stasis immune to scan");
             hostile.Unit.stasisEnd=0;
@@ -103,9 +103,9 @@ public sealed class LegionSmoke : MonoBehaviour {
             Check(!TeamVision.ClearWall(nearWall,farWall) && TeamVision.Blocked(TeamVision.Cell(nearWall),TeamVision.Cell(farWall)),"wall samples");
             Check(warder.Agent.Warp(nearWall) && !v.Detected(0,farWall) && !v.Site(warder,farWall,out var invalidSite),"wall stops scan and placement");
             Check(warder.Agent.Warp(origin),"return from wall");
-            warder.Stop();v.Bag(warder).active=0;
-            Check(!game.Seen(0,hostile.Unit) && hostile.Unit.Invisible,"scan expiry");
-            Check(v.Sweep(hostile) && v.Known(1,eye),"scan ward");
+            warder.Stop();
+            Check(!game.Seen(0,hostile.Unit) && hostile.Unit.Invisible,"invisibility preserved");
+            Check(v.Known(1,eye),"visible ward");
             hostile.Stop();v.Update(true);var pouch=v.Bag(hostile);
             Check(pouch.removing==eye,"begin removal");
             hostile.Unit.hitsReceived++;pouch.finish=Time.time;v.Update(true);
@@ -114,13 +114,13 @@ public sealed class LegionSmoke : MonoBehaviour {
             int prior=hostile.Progression.Gold;pouch.finish=Time.time;v.Update(true);
             Check(!v.eyes.Contains(eye) && hostile.Progression.Gold==prior+25,"remove ward bounty");
             Check(v.Site(warder,origin+Vector3.forward*7.8f,out var nearEdge),"8m reach");
-            Check(v.AreaCount==37 && v.sites.Count>60 && EyeData.Reach==8 && EyeData.Radius==7 && TeamVision.ScanRange==5,"distinct ranges");
+            Check(v.AreaCount==37 && v.sites.Count>60 && EyeData.Reach==8 && EyeData.Radius==7 && TeamVision.RemoveTime==2,"distinct ranges");
             Check(warder.Agent.Warp(origin+Vector3.forward*6),"aim position");
             var request=new Vector3(4,0,10);
             Check(v.ResolveSite(warder,request,out var snapped,out var region) && region==2 && v.Brush(snapped)>0,"snap to e1");
             Check(v.ResolveSite(warder,request,out var exact,out var free,true) && free==0 && LegionMatch.Dist(exact,snapped)>.5f,"manual placement");
             Check(warder.Agent.Warp(origin),"return from aim");
-            Check(v.Place(warder,origin) && warder.Recall(),"leave ward");
+            Check(v.Place(warder,origin) && warder.Agent.Warp(warder.Unit.spawn),"leave ward");
             v.Update(true);Check(v.Lit(0,origin) && !v.Lit(0,origin+Vector3.right*8),"ward radius");
             v.eyes.First().expires=Time.time;v.Update(true);Check(!v.Lit(0,origin),"ward expiration");
             game.ResetRound();v=game.Sight;
@@ -138,7 +138,7 @@ public sealed class LegionSmoke : MonoBehaviour {
             Check(!blue.Attack(red.Unit) && !blue.Cast(0,red.transform.position,red.Unit),"hidden click");
             Check(friend.Agent.Warp(grass+Vector3.right),"scout nav");v.Update(true);
             Check(game.Seen(0,red.Unit) && blue.Attack(red.Unit),"shared brush vision");
-            Check(friend.Recall(),"leave brush");v.Update(true);
+            Check(friend.Agent.Warp(friend.Unit.spawn),"leave brush");v.Update(true);
             blue.Tick();Check(!blue.AttackTarget && !game.Seen(0,red.Unit),"lost target");
             v.Expose(red.Unit);v.Update(true);
             Check(game.Seen(0,red.Unit) && !v.Lit(0,red.transform.position),"exposure stays individual");
@@ -163,22 +163,16 @@ public sealed class LegionSmoke : MonoBehaviour {
             Time.timeScale=2;yield return new WaitForSeconds(11.5f);
             var sweeper=ai.bots.First(b=>b.role==3 && b.actor.Unit.team==1);
             var entry=new Vector3(3.5f,0,8.1f);
-            Check(warder.Agent.Warp(entry) && v.Place(warder,request) && warder.Recall(),"test bush ward");
-            var trap=v.eyes.Single(e=>e.owner==warder);trap.hideAt=Time.time;
+            Check(warder.Agent.Warp(entry) && v.Place(warder,request) && warder.Agent.Warp(warder.Unit.spawn),"test bush ward");
+            var trap=v.eyes.Single(e=>e.owner==warder);
             sweeper.actor.Stop();Check(sweeper.actor.Agent.Warp(entry),"patrol position");
             v.Update(true);
-            Check(!v.Known(1,trap) && v.Lead(1,trap.point,1)==null,"hidden ward not tracked");
+            Check(v.Known(1,trap) && v.Lead(1,trap.point,1)!=null,"public ward tracked");
             var scanner=v.Bag(sweeper.actor);
-            float deadline=Time.time+2.6f;
-            while(scanner.active<=Time.time && Time.time<deadline)yield return null;
-            Check(scanner.active>Time.time && scanner.checks>0,"patrol scan "+sweeper.state+" "+sweeper.actor.transform.position+" active "+scanner.active+" checks "+scanner.checks);
             v.Update(true);
-            Check(v.Known(1,trap) && v.Lead(1,trap.point,1)!=null && scanner.discoveries>0,"scan discovery");
-            Check(scanner.active-Time.time>5.7f && Mathf.Abs(scanner.ready-scanner.active-54)<.01f,"local scan timing");
-            yield return new WaitForSeconds(4.5f);
-            Check(!v.eyes.Contains(trap) && scanner.cleared==1 && scanner.begins>=1,"AI approach and clear "+sweeper.state+" "+scanner.reason+" "+scanner.approaches);
-            yield return new WaitForSeconds(2);
-            Check(scanner.active<Time.time && !v.Sweep(sweeper.actor),"cooldown after sweep");
+            Check(v.Known(1,trap),"both teams see deployed wards");
+            yield return new WaitForSeconds(8);
+            Check(!v.eyes.Contains(trap) && scanner.cleared==1 && scanner.begins>=1,"AI approach and clear "+sweeper.state);
             for(int tier=0;tier<3;tier++) {
                 ai.difficulty=tier;game.ResetRound();var gold=game.Player.actor.Progression.Gold;
                 Check(ai.Tier(1)==tier && ai.Tier(0)==1 && ai.bots.All(b=>b.actor.Progression.Gold==gold),"difficulty parity");
@@ -255,13 +249,12 @@ public sealed class LegionSmoke : MonoBehaviour {
             Check(game.Player.actor.Agent.Warp(center),"center");
             m.rig.Inspect(center);game.Sight.Update(true);
             Check(game.Sight.Place(game.Player.actor,center+Vector3.right*3),"ward capture "+game.Sight.notice);
-            Check(game.Sight.Sweep(game.Player.actor),"scan capture");yield return Shot("ward");
+            yield return Shot("ward");
             ai.developer=true;ai.trace=true;game.Sight.Update(true);yield return Shot("developer");ai.trace=ai.developer=false;
             game.ResetRound();
             var planter=ai.bots.First(b=>b.actor.Unit.team==1).actor;
-            Check(game.Sight.Buy(planter) && planter.Agent.Warp(center) && game.Sight.Place(planter,center+Vector3.right*1.85f) && planter.Recall(),"plant enemy ward");
-            game.Sight.eyes.First().hideAt=Time.time;
-            Check(game.Player.actor.Agent.Warp(center) && game.Sight.Sweep(game.Player.actor),"scan for removal");
+            Check(game.Sight.Buy(planter) && planter.Agent.Warp(center) && game.Sight.Place(planter,center+Vector3.right*.75f) && planter.Agent.Warp(planter.Unit.spawn),"plant enemy ward");
+            Check(game.Player.actor.Agent.Warp(center),"stand on eye");
             m.rig.Inspect(center);game.Player.actor.Stop();game.Sight.Update(true);
             yield return new WaitForSeconds(.8f);
             Check(game.Sight.Bag(game.Player.actor).removing!=null,"removal capture");yield return Shot("clear");

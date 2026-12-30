@@ -204,7 +204,7 @@ internal sealed partial class LegionBrain {
         if(actor.AttackTarget!=t)actor.Attack(t);
     }
     internal void Tick() {
-        if(now<next || !actor.Active)return;
+        if(now<next || !actor.Active || actor.Travelling)return;
         next=now+Think(Tier)+.013f*((u.instanceId+decisions)%5);decisions++;
         float moved=Dist(prev,pos);if(moved<5)travel+=moved;prev=pos;
         if(!u.Alive) {until=searchUntil=0;state="阵亡";returning=false;point=0;rotateUntil=0;camp=null;return;}

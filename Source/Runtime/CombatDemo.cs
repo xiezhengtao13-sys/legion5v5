@@ -72,7 +72,7 @@ public sealed class CombatDemo : MonoBehaviour
         Paused=value;
     }
     class Projectile { public CombatUnit source,target; public Vector3 position; public float damage,expires,speed,updatedAt; public bool followup,skillRound,rollAtImpact,critical; public DemoEffects.Spec impact; public int round,cast; public LineRenderer line; public GameObject effect; }
-    class Number { public Vector3 position; public float amount,expires; public CombatUnit target;public int cue,frame,hits; }
+    class Number { public string caption; public Vector3 position; public float amount,expires; public CombatUnit target;public int cue,frame,hits; }
     internal bool HasGearCue(CombatUnit target,int id) {
         foreach(var n in numbers) if(n.target==target && n.cue==id && n.expires>Time.time) return true;
         return false;
@@ -106,6 +106,7 @@ public sealed class CombatDemo : MonoBehaviour
 
     public void BeginRound()
     {
+        selection.rig.shop=progression;
         EndRound(); round++; arena=new GameObject("PracticeArena");
         RoundActive=true; HitsDelivered=Kills=PlayerDeaths=Revivals=0;
         if(progression!=null) progression.PrepareRound();
@@ -153,7 +154,7 @@ public sealed class CombatDemo : MonoBehaviour
         if(structures!=null) structures.EndRound();
         if(jungle!=null) jungle.EndRound();if(progression!=null) progression.EndRound();
         if(Player!=null) { Player.pendingTarget=null; if(Player.targetCollider!=null) Player.targetCollider.enabled=false; Player.ring=null; }
-        ClearProjectiles(); if(effects!=null) effects.Clear(); numbers.Clear(); Enemies.Clear(); Ally=null;
+        ClearProjectiles(); spareLines.Clear(); if(effects!=null) effects.Clear(); numbers.Clear(); Enemies.Clear(); Ally=null;
         Retire(arena); arena=null;World.Clear();demo.externalControl=false;
     }
     public void ResetRound() { if(!selection.MenuOpen) { demo.Stop(); BeginRound(); selection.rig.SetOverview(false); } }
@@ -252,7 +253,7 @@ public sealed class CombatDemo : MonoBehaviour
     }
     public void ClearProjectiles(CombatUnit source=null) {
         for(int i=projectiles.Count-1;i>=0;i--) if(source==null || projectiles[i].source==source) {
-            var shot=projectiles[i];Retire(shot.line!=null ? shot.line.gameObject : null);Retire(shot.effect);projectiles.RemoveAt(i);
+            var shot=projectiles[i];Recycle(shot);Retire(shot.effect);projectiles.RemoveAt(i);
         }
     }
     public bool ShowEffect()
@@ -267,7 +268,8 @@ public sealed class CombatDemo : MonoBehaviour
     {
         if(!RoundActive || selection.MenuOpen) return;
         if(!automated && Input.GetKeyDown(KeyCode.Escape)) {
-            if(Sight!=null && Sight.armed)Sight.CancelEye();
+            if(Player.actor.TravelAim>0)Player.actor.CancelTravel();
+            else if(Sight!=null && Sight.armed)Sight.CancelEye();
             else if(progression!=null && progression.ShopOpen) progression.SetShop(false);
             else Pause(!Paused);
             return;
@@ -277,7 +279,22 @@ public sealed class CombatDemo : MonoBehaviour
         if(!automated && Legion!=null && Legion.developer && Input.GetKeyDown(KeyCode.F7))Legion.trace=!Legion.trace;
         if(!automated && Legion!=null && Input.GetKeyDown(KeyCode.F10))Legion.developer=!Legion.developer;
         if(!automated) {
-            bool onMap=Map!=null && !progression.ShopOpen && Map.HandleMouse();
+            var traveler=Player.actor;
+            if(progression!=null && progression.Enabled && Input.GetKeyDown(KeyCode.P))progression.SetShop(!progression.ShopOpen);
+            if(!progression || !progression.ShopOpen) {
+            if(Input.GetKeyDown(KeyCode.B))traveler.Recall();
+            if(Input.GetKeyDown(KeyCode.F))traveler.AimTravel(2);
+            if(Input.GetKeyDown(KeyCode.D) && selection.rig.ProjectGround(Input.mousePosition,demo.spawn.y,out var blink))
+                traveler.Flash(blink);
+            if(traveler.TravelAim>0 && (Input.GetKeyDown(KeyCode.Z) || Input.GetKeyDown(KeyCode.Q) || Input.GetKeyDown(KeyCode.W) || Input.GetKeyDown(KeyCode.E)))traveler.CancelTravel();
+            bool onMap=Map!=null && Map.HandleMouse();
+            if(!onMap && traveler.TravelAim>0) {
+                if(Input.GetMouseButtonDown(1)){traveler.CancelTravel();onMap=true;}
+                else if(Input.GetMouseButtonDown(0) && !skills.PointerOverHud(Input.mousePosition) &&
+                    selection.rig.ProjectGround(Input.mousePosition,demo.spawn.y,out var ground)){
+                    traveler.TravelTo(ground);onMap=true;
+                }
+            }
             bool eyeClick=Sight!=null && Sight.InputEyes(onMap);
             if(!eyeClick && !onMap && skills!=null && skills.ArmedSlot>=0 && Input.GetMouseButtonDown(0) && !skills.PointerOverHud(Input.mousePosition)) skills.CastFromCursor(skills.ArmedSlot);
             if(!eyeClick && !onMap && Input.GetMouseButtonDown(1) && (skills==null || !skills.PointerOverHud(Input.mousePosition))) {
@@ -287,7 +304,7 @@ public sealed class CombatDemo : MonoBehaviour
                 else { Vector3 point; if(selection.rig.ProjectGround(Input.mousePosition,demo.spawn.y,out point)) Move(point); }
             }
             if(!onMap && skills && Player.actor.Progression && Player.actor.Progression.OwnsAxes &&
-                Input.GetKeyDown(KeyCode.D) && !skills.PointerOverHud(Input.mousePosition))
+                Input.GetKeyDown(KeyCode.H) && !skills.PointerOverHud(Input.mousePosition))
                 Player.actor.Progression.TryDrain(Pick(Input.mousePosition));
             if(!onMap && skills && Player.actor.Progression && !progression.ShopOpen) {
                 var gear=Player.actor.Progression;
@@ -295,9 +312,7 @@ public sealed class CombatDemo : MonoBehaviour
                     if(Input.GetKeyDown((KeyCode)((int)KeyCode.Alpha1+slot))) gear.UseItem(gear.Inventory[slot],Pick(Input.mousePosition));
             }
             if(Input.GetKeyDown(KeyCode.S)) CancelAttack();
-            if(Input.GetKeyDown(KeyCode.R) && Player.Alive && (structures==null || !structures.MatchEnded)) { Player.actor.Recall(); Status=structures==null ? "已回到练习出生点。" : "已回到己方泉水。"; }
             if(Input.GetKeyDown(KeyCode.T)) ResetRound();
-            if(progression!=null && progression.Enabled && Input.GetKeyDown(KeyCode.B)) progression.SetShop(!progression.ShopOpen);
             if(skills!=null) {
                 bool upgrade=Player.actor.Progression!=null && (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl));
                 for(int i=0;i<3;i++) if(Input.GetKeyDown(i==0 ? KeyCode.Q : i==1 ? KeyCode.W : KeyCode.E)) {
@@ -307,6 +322,7 @@ public sealed class CombatDemo : MonoBehaviour
                 else if(Input.GetKeyDown(KeyCode.F8)) skills.TogglePractice();
                 if(Input.GetKeyDown(KeyCode.V) && Time.time>=Player.motionUntil) ShowEffect();
             } else if(Input.GetKeyDown(KeyCode.Q) && Time.time>=Player.motionUntil) ShowEffect();
+            }
         }
         if(structures!=null && structures.MatchEnded) { ClearProjectiles();return; }
         Legion?.Tick();
@@ -374,17 +390,28 @@ public sealed class CombatDemo : MonoBehaviour
     }
     public void FireProjectile(CombatUnit unit,CombatUnit target,float damage,Vector3 position,float speed,
         DemoEffects.Spec art=null,DemoEffects.Spec impact=null,bool followup=false,float launched=-1,bool invisible=false,bool skillRound=false,bool rollAtImpact=false,int cast=0,bool critical=false) {
-        var line=CreateLine("PracticeProjectile",arena.transform);
-        Color color=unit.team==0 ? new Color(.8f,.4f,1) : new Color(1,.35f,.12f);
         bool tower=unit.kind==CombatUnit.Kind.Tower;
-        line.startColor=line.endColor=color; line.startWidth=tower ? .32f : .16f; line.endWidth=tower ? .12f : .06f; line.positionCount=2; line.useWorldSpace=true;
-        line.SetPosition(0,position); line.SetPosition(1,position);
         var forward=target.transform.position+Vector3.up*target.aimHeight-position;
         var visual=!invisible && effects!=null ? effects.Projectile(art ?? (tower ? effects.TowerSpec(unit.team) : unit.actor!=null ? unit.actor.Loadout.projectile : null),position,
             forward.sqrMagnitude>.0001f ? Quaternion.LookRotation(forward) : unit.transform.rotation,tower) : null;
-        if(visual!=null || invisible) line.enabled=false;
+        LineRenderer line=null;
+        if(!visual && !invisible){
+            line=spareLines.Count>0 ? spareLines.Pop() : CreateLine("PracticeProjectile",arena.transform);
+            line.gameObject.SetActive(true);
+            line.forceRenderingOff=Sight!=null && !Sight.Lit(0,position);
+            Color color=unit.team==0 ? new Color(.8f,.4f,1) : new Color(1,.35f,.12f);
+            line.startColor=line.endColor=color; line.startWidth=tower ? .32f : .16f; line.endWidth=tower ? .12f : .06f; line.positionCount=2; line.useWorldSpace=true;
+            line.SetPosition(0,position); line.SetPosition(1,position);
+        }
         float travel=Vector3.Distance(position,target.transform.position+Vector3.up*target.aimHeight)/Mathf.Max(.1f,speed);
         projectiles.Add(new Projectile { source=unit,target=target,damage=damage,position=position,expires=Time.time+Mathf.Max(12,travel+8),line=line,effect=visual,round=round,speed=speed,updatedAt=launched,impact=impact,followup=followup,skillRound=skillRound,cast=cast,critical=critical,rollAtImpact=rollAtImpact }); if(!followup) unit.shots++;
+    }
+    readonly Stack<LineRenderer> spareLines=new Stack<LineRenderer>();
+    void Recycle(Projectile shot) {
+        var line=shot.line;shot.line=null;
+        if(!line)return;
+        if(spareLines.Count>=32)Retire(line.gameObject);
+        else {line.gameObject.SetActive(false);spareLines.Push(line);}
     }
     void Impact(CombatUnit source,CombatUnit target) {
         if(effects!=null) effects.Impact(source.kind==CombatUnit.Kind.Tower ? effects.towerImpact : source.actor!=null ? source.actor.Loadout.impact : null,target);
@@ -404,8 +431,10 @@ public sealed class CombatDemo : MonoBehaviour
                 float elapsed=shot.updatedAt<0 ? Time.deltaTime : Mathf.Max(0,Time.time-shot.updatedAt);
                 if(shot.updatedAt>=0) shot.updatedAt=Time.time;
                 shot.position=Vector3.MoveTowards(previous,target,speed*elapsed);
-                if(Sight!=null)shot.line.forceRenderingOff=!Sight.Lit(0,shot.position);
-                shot.line.SetPosition(0,shot.position-((target-previous).normalized*.65f)); shot.line.SetPosition(1,shot.position);
+                if(shot.line){
+                    if(Sight!=null)shot.line.forceRenderingOff=!Sight.Lit(0,shot.position);
+                    shot.line.SetPosition(0,shot.position-((target-previous).normalized*.65f)); shot.line.SetPosition(1,shot.position);
+                }
                 if(shot.effect!=null) { shot.effect.transform.position=shot.position;if((target-previous).sqrMagnitude>.001f) shot.effect.transform.rotation=Quaternion.LookRotation(target-previous); }
                 if((target-shot.position).sqrMagnitude<(shot.updatedAt>=0 ? .000001f : .01f)) {
                     float hp=shot.target.health;
@@ -428,7 +457,7 @@ public sealed class CombatDemo : MonoBehaviour
                     remove=true;
                 }
             }
-            if(remove) { Retire(shot.line.gameObject);Retire(shot.effect);projectiles.Remove(shot); }
+            if(remove) { Recycle(shot);Retire(shot.effect);projectiles.Remove(shot); }
         }
     }
     public void UnitDied(CombatUnit unit,CombatUnit source=null) {
@@ -451,7 +480,7 @@ public sealed class CombatDemo : MonoBehaviour
         for(int i=numbers.Count-1;i>=0;i--) {
             var n=numbers[i];
             if(n.cue!=0 || n.target!=unit) continue;
-            if(n.frame==Time.frameCount) { n.amount+=amount;n.hits++;return; }
+            if(n.frame==Time.frameCount) { n.amount+=amount;n.hits++;n.caption=null;return; }
             if(n.expires>Time.time+.55f) lane++;
         }
         numbers.Add(new Number {target=unit,frame=Time.frameCount,hits=1,
@@ -472,6 +501,7 @@ public sealed class CombatDemo : MonoBehaviour
         return ring;
     }
 
+    GUIStyle numberStyle,healthLabel;
     public void DrawHud()
     {
         if(!RoundActive || selection.MenuOpen) return;
@@ -491,6 +521,7 @@ public sealed class CombatDemo : MonoBehaviour
 #endif
             return;
         }
+        if(progression && progression.ShopOpen && !structures.MatchEnded){progression.DrawHud();return;}
         if(!Compact && Map!=null) Map.DrawStatus();
         else if(!Compact)DrawLegacyStatus();
         if(Event.current.type==EventType.Repaint) {
@@ -498,13 +529,13 @@ public sealed class CombatDemo : MonoBehaviour
         if(structures==null || !structures.MatchEnded) {
             foreach(var unit in World.Units) if(structures==null || !selection.rig.Overview || unit.kind==CombatUnit.Kind.Hero) DrawHealth(unit);
         }
-        var numberStyle=new GUIStyle(GUI.skin.label) { fontSize=18,alignment=TextAnchor.MiddleCenter };
+        if(numberStyle==null)numberStyle=new GUIStyle(GUI.skin.label) { fontSize=18,alignment=TextAnchor.MiddleCenter };
         if(!selection.rig.Overview) foreach(var number in numbers) {
             if(Sight!=null && (number.target ? !Seen(0,number.target) : !Sight.Lit(0,number.position)))continue;
             var point=demo.view.WorldToScreenPoint(number.position+Vector3.up*(.8f-(number.expires-Time.time)));
-            if(point.z<=0 || UnderPanel(point)) continue;
+            if(point.z<=0 || point.x< -65 || point.x>Screen.width+65 || point.y< -50 || point.y>Screen.height || UnderPanel(point))continue;
             // Reserve screen space for the nameplate regardless of camera zoom.
-            string caption=number.cue==0 ? "-"+number.amount.ToString("0")+(number.hits>1 ? " ("+number.hits+"段)" : "") :
+            string caption=number.caption ??= number.cue==0 ? "-"+number.amount.ToString("0")+(number.hits>1 ? " ("+number.hits+"段)" : "") :
                 number.cue==63050 ? "重伤" : number.cue==63020 ? "法术吸收" :
                 number.cue==63006 ? "生命流失" : number.cue==63017 ? "燃烧" : "减速";
             var original=numberStyle.normal.textColor;
@@ -543,7 +574,7 @@ public sealed class CombatDemo : MonoBehaviour
         GUI.Label(new Rect(28,23,inside,26),(structures==null ? "中路练习区 · " : "三路推塔 · ")+Player.label,style);
         GUI.Label(new Rect(28,51,inside,44),"生命 "+Player.health.ToString("0")+" / "+Player.maxHealth.ToString("0")+"   击倒 "+Kills+"   死亡 "+PlayerDeaths,style);
         GUI.Label(new Rect(28,growth ? 96 : 81,inside,growth ? 35 : 50),Status,style);
-        GUI.Label(new Rect(28,133,inside,58),skills!=null ? "S 停止 · R 回泉水 · T 重新开局\nQ/W/E 技能 · F8 练习英雄" : structures==null ? "S 取消攻击 · R 回出生点 · T 重置练习\n技能尚未接入；练习敌人受击后会反击。" : "S 停止 · R 回泉水 · T 重新开局\n"+(effects!=null ? "Q 特效展示 · " : "")+"泉水为友军持续回血。",style);
+        GUI.Label(new Rect(28,133,inside,58),skills!=null ? "S 停止 · B 回泉水 · T 重新开局\nQ/W/E 技能 · F8 练习英雄" : structures==null ? "S 取消攻击 · B 回出生点 · T 重置练习\n技能尚未接入；练习敌人受击后会反击。" : "S 停止 · B 回泉水 · T 重新开局\n"+(effects!=null ? "Q 特效展示 · " : "")+"泉水为友军持续回血。",style);
         if(GUI.Button(new Rect(14,250,210,36),structures==null ? "重置练习（T）" : "重新开局（T）")) ResetRound();
         if(structures!=null) structures.DrawSummary();
     }
@@ -560,7 +591,8 @@ public sealed class CombatDemo : MonoBehaviour
         bool minion=unit.kind==CombatUnit.Kind.Minion;
         if((minion || unit.kind==CombatUnit.Kind.Monster) && !unit.Alive) return;
         float width=minion ? 40 : 96,height=minion ? 4 : 7,x=point.x-width*.5f,y=Screen.height-point.y;
-        var label=new GUIStyle(GUI.skin.label) { fontSize=13,alignment=TextAnchor.MiddleCenter };
+        if(healthLabel==null)healthLabel=new GUIStyle(GUI.skin.label) { fontSize=13,alignment=TextAnchor.MiddleCenter };
+        var label=healthLabel;
         if(!minion) GUI.Label(new Rect(x-25,y-25,146,24),unit.Alive ? unit.label+(structures!=null && structures.IsProtected(unit) ? " · 保护" : "") :
             unit.canRespawn ? "复活 "+Mathf.CeilToInt(unit.respawnAt-Time.time) : "已摧毁",label);
         if(skills!=null && unit.Alive) {

@@ -6,10 +6,10 @@
 <meta name="theme-color" content="#081318">
 <title>Legion 5v5 · 自由之战人机试玩</title>
 <link rel="icon" href="crest.svg">
-<link rel="stylesheet" href="screen.css?v=3">
-<link rel="stylesheet" href="touch.css?v=3">
-<script defer src="play.js?v=3"></script>
-<script defer src="touch.js?v=3"></script>
+<link rel="stylesheet" href="screen.css?v=5">
+<link rel="stylesheet" href="touch.css?v=5">
+<script defer src="play.js?v=5"></script>
+<script defer src="touch.js?v=5"></script>
 </head>
 <body>
 <header>
@@ -26,11 +26,13 @@
     <button id="halt">停</button>
     <button id="attack">普攻</button>
     <div id="skills"></div>
+    <div id="skillPoints" hidden></div>
     <div id="aim" hidden><i></i><b></b></div>
     <div id="cancelTarget" hidden>取消</div>
     <div id="hint" hidden></div>
   </div>
   <output id="stats" hidden aria-live="off"></output>
+  <button id="quickQuality" aria-label="切换画质">画质</button>
   <button id="exit" aria-label="退出沉浸显示">退出全屏</button>
   </div>
   <div id="cover">
@@ -47,28 +49,31 @@
   </div>
 </section>
 <section class="bar">
-  <div><span class="dot"></span> <button id="meter" aria-pressed="false" title="显示帧率和 WebAssembly 堆容量">5v5 峡谷</button><span class="fade">　/　66 位英雄　·　三档难度</span></div>
+  <div><span class="dot"></span> <button id="meter" aria-pressed="false" title="点击查看帧率和 WebAssembly 堆容量，开始试玩前可测页面刷新率">5v5 峡谷</button><span class="fade">　/　66 位英雄　·　三档难度</span></div>
   <div class="actions"><button id="touch" aria-pressed="false">触控</button><button id="quality">画质</button><button id="help">指南</button><button id="full"><svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 7V2H7M13 2H18V7M18 13V18H13M7 18H2V13"/></svg> 全屏</button></div>
 </section>
-<p id="touchTip" hidden>建议横屏全屏，选择玩家界面。左手移动，右手拖动技能瞄准。松手施放，拖到「取消」或越过红圈撤销。</p>
-<aside><span>右键　移动 / 攻击</span><span>Q W E　技能</span><span>B　商店</span><span>R　回城</span><span>Esc　暂停</span></aside>
+<p id="touchTip" hidden>建议横屏并选择玩家界面。左手移动，右手拖动瞄准，松手施放。长时间游玩可点画质切换至「省电」。</p>
+<aside><span>右键　移动 / 攻击</span><span>Q W E　技能</span><span>Ctrl + 技能键　升级</span><span>B　回城</span><span>P　商店</span><span>D　闪现</span><span>F　传送</span><span>Esc　暂停</span></aside>
 <footer><strong>版权声明</strong>　非官方重建版，仅供参考与学习使用，不涉及任何商业价值，不用于任何商业用途。<br>相关版权归原权利人所有。如有侵权，请<a href="https://github.com/xiezhengtao13-sys/legion5v5/issues/new" rel="noopener" target="_blank">联系删除</a>，核实后将及时处理。　<a href="OFL.txt">字体许可</a></footer>
 </main>
 <dialog id="guide">
   <form method="dialog"><button aria-label="关闭">×</button></form>
   <h3>操作指南</h3>
-  <p>选择英雄与分路，点击「开始 5v5 人机对战」。</p>
-  <p>手机推荐横屏。在「玩家」界面开启触控，左手移动，右手普攻或拖动技能。点按技能自动瞄准，向外拖动改变距离和方向，越过红圈或移入「取消」后松手撤销。青色范围代表可施放，红色表示无法施放。「＋」用于升级。流畅档会根据负载调节分辨率。点击左下角帧率可查看 WebAssembly 堆容量，数值不含浏览器和显存。</p>
+  <p>选择英雄与分路，点击「开始 5v5 人机对战」。英雄模型按需下载，开局前会备齐本局阵容。</p>
+  <p>手机推荐横屏。在「玩家」界面开启触控，左手移动，右手普攻或拖动技能。点按技能自动瞄准，向外拖动改变距离和方向，越过红圈或移入「取消」后松手撤销。青色范围代表可施放，红色表示无法施放。点击技能旁金色「升级」加点。反复点击画质按钮可切换高清、流畅与省电。流畅档根据负载调节分辨率，长时间对战可以用省电档，降低粒子密度并限制到 20 帧。点击左下角帧率可查看 WebAssembly 堆容量，数值不含浏览器和显存。</p>
   <dl>
     <dt>移动或攻击 / 停止</dt><dd>鼠标右键 / S</dd>
     <dt>释放技能 / 升级</dt><dd>Q W E / Ctrl + 技能键</dd>
-    <dt>购买 / 主动装备</dt><dd>B / 1 – 6</dd>
-    <dt>回城</dt><dd>R</dd>
-    <dt>购眼 / 插眼 / 扫描</dt><dd>G / Z / X</dd>
-    <dt>全图 / 跟随 / 缩放</dt><dd>F / 空格 / 滚轮</dd>
+    <dt>商店 / 主动装备</dt><dd>P / 1 – 6</dd>
+    <dt>回城 · 吟唱 6 秒</dt><dd>B</dd>
+    <dt>闪现 / 传送</dt><dd>D / F</dd>
+    <dt>购眼 / 插眼</dt><dd>G / Z</dd>
+    <dt>全图 / 跟随 / 缩放</dt><dd>M / 空格 / 滚轮</dd>
     <dt>战况 / 开发者界面</dt><dd>F9 / F10</dd>
     <dt>暂停 / 返回选人</dt><dd>Esc / Tab</dd>
   </dl>
+  <p>选中装备查看升级树，上方为升级方向，下方为配方。滚轮翻页，身处泉水可购买或出售，背包里的配件会自动抵扣。</p>
+  <p>按 D 朝鼠标闪现，触屏点闪现后点地面。按 F 或点传送后选择己方塔或眼位，可点小地图。传送需 4 秒，移动、受伤或施法会打断吟唱。眼位双方可见，站在敌眼上保持静止 2 秒即可排眼。</p>
   <p>全屏时按 Esc 可能先退出全屏。打开指南不会暂停对局。</p>
 </dialog>
 </body></html>

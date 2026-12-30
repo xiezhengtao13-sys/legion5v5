@@ -28,7 +28,7 @@ public sealed partial class HeroProgression : MonoBehaviour
     public void Initialize(HeroActor actor,BattleProgression owner) {
         Actor=actor;Owner=owner;table=owner.Data.ForHero(actor.Loadout.heroId,actor.Loadout.weaponId);
         Level=1;Experience=SkillPoints=Rewards=0;Gold=owner.Data.initialGold;inventory.Clear();ResetImpact(true);ResetGear(true);for(int i=0;i<3;i++) ranks[i]=1;
-        BlueUntil=RedUntil=0;blueWasActive=false;Message="击杀与附近兵线提供经验；B 打开装备商店。";Stats=null;Recompute(false);
+        BlueUntil=RedUntil=0;blueWasActive=false;Message="击杀与附近兵线提供经验；P 打开装备商店。";Stats=null;Recompute(false);
     }
     internal bool PayForEye() {
         if(!Actor.Active || !Actor.Unit.Alive || !Owner.InShop(Actor.Unit) || Gold<EyeData.Price || Owner.combat.structures.MatchEnded)return false;
@@ -94,11 +94,15 @@ public sealed partial class HeroProgression : MonoBehaviour
         price=0;consumed=Array.Empty<int>();var item=Owner.Data.FindItem(id);
         if(item==null) { reason="装备不存在。";return false; }
         var used=new List<int>();int credit=0;
-        foreach(string part in item.ingredients) {
-            // Repeated components must consume distinct slots, including equal item IDs.
-            int slot=Enumerable.Range(0,inventory.Count).Where(i=>inventory[i]==part && !used.Contains(i)).DefaultIfEmpty(-1).First();
-            if(slot>=0) { used.Add(slot);credit+=Owner.Data.FindItem(part).cost; }
+        // Prefer completed components. Otherwise credit their owned subcomponents once.
+        void Credit(string part) {
+            var component=Owner.Data.FindItem(part);
+            for(int i=0;i<inventory.Count;i++)if(inventory[i]==part && !used.Contains(i)){
+                used.Add(i);credit+=component.cost;return;
+            }
+            foreach(string child in component.ingredients)Credit(child);
         }
+        foreach(string part in item.ingredients)Credit(part);
         price=Mathf.Max(0,item.cost-credit);consumed=used.OrderByDescending(i=>i).ToArray();
         if(!Trading(out reason)) return false;
         if(inventory.Count-used.Count>=6) { reason="六个装备栏已满。";return false; }

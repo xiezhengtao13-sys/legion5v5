@@ -14,7 +14,7 @@ const memory={
 const hash=b=>createHash("sha256").update(b).digest("hex");
 const read=name=>fs.readFileSync(root+name);
 async function run(){
-  let fetched=0;
+  let fetched=0;const sent=[];
   const elements={};
   const document={
     getElementById(id){return elements[id]??={
@@ -42,14 +42,36 @@ async function run(){
       sum=hash(data.parsedBody);
       await assert.rejects(()=>config.takeVerifiedData(null,{}));
       assert.equal(canvas.width,960);
-      return {};
+      return {SendMessage(_,method,msg){sent.push(msg)}};
     }
   };
   vm.runInNewContext(read("play.js").toString(),context);
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(elements.play.disabled,false);
   await elements.play.onclick();
-  assert(sum);return {fetched,sum};
+  assert(sum);
+  const width=()=>elements.game.width;
+  elements.quickQuality.onclick();assert.equal(width(),768);
+  elements.quality.onclick();assert.equal(width(),1280);
+  elements.quality.onclick();assert.equal(width(),960);
+  elements.meter.getAttribute=()=>"true";
+  let clock=0;
+  context.performance={now:()=>clock+=1501};
+  const frames=(n,fps)=>{while(n--)context.sampleQuality({playing:true,fps,slow:40},192*1048576)};
+  frames(2,21);assert.equal(width(),768);
+  frames(7,30);assert.equal(width(),768);
+  frames(1,30);assert.equal(width(),960);
+  frames(2,15);frames(2,15);assert.equal(sent.at(-1),"quality,1");
+  frames(1,15);assert.equal(sent.at(-1),"quality,2");
+  const stalled={playing:true,fps:0,slow:2200};
+  context.sampleQuality(stalled,192*1048576);
+  assert.equal(stalled.fps,0);assert.match(elements.meter.textContent,/^<1 FPS/);
+  frames(11,20);assert.equal(sent.at(-1),"quality,2");
+  frames(1,20);assert.equal(sent.at(-1),"quality,1");assert.equal(width(),768);
+  frames(8,30);assert.equal(width(),960);
+  frames(5,12);elements.quality.onclick();frames(20,20);
+  assert.equal(sent.at(-1),"quality,2");assert.equal(width(),768);
+  return {fetched,sum};
 }
 (async()=>{
   const cold=await run();

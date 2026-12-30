@@ -141,3 +141,43 @@ body:has(#stage.expanded){overflow:hidden}
   .bar .actions{gap:0}
   footer{font-size:11px}
 }
+
+/* In fullscreen, keep the power control beside the exit, outside the stick. */
+#quickQuality{display:none}
+.touchMode #stage:is(:fullscreen,.expanded).playing #quickQuality{
+  display:block;position:absolute;left:max(72px,10%);bottom:env(safe-area-inset-bottom);min-height:26px;
+  color:var(--mint);font-size:clamp(11px,1.45cqw,15px);background:#07131be8;border:1px solid #688585;border-radius:4px;padding:.25em .75em
+}
+#hint{font-variant-numeric:tabular-nums}
+#pad .spell,#pad #attack,#pad #halt,#stick{user-select:none;-webkit-user-select:none}
+#pad .spell.pressed{box-shadow:inset 0 0 0 3px #0d373e}
+#pad .power.cool .spell{filter:none;background:#10202af5;color:#b8ccce}
+.saver #pad button,.saver #stick,.saver #aim,.saver #aim i,.saver #stick b{filter:none;box-shadow:none}
+.saver #quality,.saver #quickQuality{color:var(--mint)}
+@media(orientation:portrait) and (max-width:700px){
+  .touchMode #stage:is(:fullscreen,.expanded).playing #quickQuality{top:-32px;bottom:auto}
+  .touchMode #hint{left:50%;top:-20%;font-size:3cqw;white-space:nowrap}
+  .touchMode #pad .p0 .plus{top:-14%;left:-47%}
+}
+@media(orientation:landscape) and (max-height:470px) {
+  #pad .power span{font-size:max(10px,1.85cqw)}
+  #pad .power small{font-size:max(8px,1.38cqw)}
+  #pad .power.cool span{font-size:max(11px,2.1cqw)}
+  #hint{font-size:max(12px,2.1cqw)}
+  .touchMode #pad #halt{min-width:33px}
+}
+
+#skillPoints{position:absolute;top:72%;left:47%;transform:translateX(-50%);font-size:clamp(11px,1.95cqw,18px);font-weight:600;padding:.35em .9em;border:1px solid #efc47c;border-radius:5px;background:#322715ed;color:#ffde95;white-space:nowrap;pointer-events:none}
+#pad .ready .spell{border-color:#65f3ca}
+#pad .ready small{color:#82ffcf;font-weight:700}
+#pad .cool small{color:#ffcd86;font-weight:600}
+#pad .power .plus{background:#f4ca75;border:2px solid #ffe7ac;color:#231b0e;font-weight:bold;font-size:clamp(10px,1.75cqw,18px);text-shadow:none;line-height:1.15;white-space:nowrap;min-width:29px}
+#pad .power .spell small{font-size:clamp(9px,1.5cqw,16px)}
+#pad .power.cool span{color:#ffda91;font-weight:bold}
+@media(orientation:portrait) and (max-width:700px){
+  .touchMode #skillPoints{top:4%;left:30%;font-size:2.9cqw}
+  .touchMode #hint{top:5%;left:35%}
+}
+
+#stage:not(.playing) #stats{z-index:5;top:4%}
+#stage:not(.playing) #surface{isolation:auto}

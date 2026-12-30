@@ -104,7 +104,8 @@ public sealed class FrameworkSmoke : MonoBehaviour
         A.Unit.spawn=B.Unit.spawn=Point(fountain.transform.position);A.Unit.health-=200;B.Unit.health-=200;
         float ma=A.Skills.Mana,mb=B.Skills.Mana,ha=A.Unit.health,hb=B.Unit.health;
         if(!Check(A.Recall() && B.Recall(),"Shared recall command failed")) yield break;
-        yield return new WaitForSeconds(.4f);
+        if(!Check(A.Travelling && B.Travelling,"Recall must channel")) yield break;
+        yield return new WaitForSeconds(HeroActor.RecallSeconds+.4f);
         if(!Check(A.Skills.Mana>ma+10 && B.Skills.Mana>mb+10 && A.Unit.health>ha && B.Unit.health>hb,"Fountain only supplied player")) yield break;
         float friendMana=A.Skills.Mana;
         if(!Check(!A.Attack(B.Unit) && !A.Cast(0,B.transform.position,B.Unit) && Mathf.Abs(A.Skills.Mana-friendMana)<.01f,"Friendly command consumed resources")) yield break;

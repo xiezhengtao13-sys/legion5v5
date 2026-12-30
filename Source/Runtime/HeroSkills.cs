@@ -120,6 +120,19 @@ public sealed partial class HeroSkills : MonoBehaviour
     }
     void Mark(CombatUnit target) { target.adolfMarks=Mathf.Min(5,target.adolfMarks+1);target.markUntil=Time.time+5; }
     void Buff(float speed,float attack,float duration) { moveBuff=speed;attackBuff=attack;buffUntil=Time.time+duration; }
+    // A ready ability may still require a valid target or ground point.
+    public string BlockReason(int slot) {
+        if(!Active)return "阵亡";
+        var s=CurrentSkill(slot);
+        if(s.restored && Actor.Progression && Actor.Progression.Level<s.required)return s.required+"级解锁";
+        if(Dashing || Busy || Spinning || Channeling)return "施法中";
+        if(player.AttackLocked || Time.time<player.tauntUntil)return "受控";
+        if(Time.time<player.silenceUntil)return "沉默";
+        if(Restored && Has("50404"))return "真身中";
+        if(s.restored && slot==1 && (hero=="437" || hero=="469") && Has(s.id))return "";
+        var cost=s.restored && IsRepeat(slot) ? RepeatCost(s.id) : s.cost;
+        return Mana+.001f<cost ? "资源不足" : "";
+    }
     public bool CastFromCursor(int slot) {
         Vector3 point;if(!combat.selection.rig.ProjectGround(Input.mousePosition,combat.demo.spawn.y,out point)) return false;
         return Actor.Cast(slot,point,combat.Pick(Input.mousePosition));

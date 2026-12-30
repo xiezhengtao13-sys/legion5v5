@@ -152,6 +152,7 @@ public sealed partial class CombatUnit : MonoBehaviour
     readonly System.Collections.Generic.List<Renderer> fogParts=new System.Collections.Generic.List<Renderer>();
     bool fogHidden,partsDirty=true;
     GameObject lastVisual;
+    LineRenderer tinted;int lastTint=-1;
     public void DirtyRenderers(){partsDirty=true;}
     void OnTransformChildrenChanged(){partsDirty=true;}
     void LateUpdate()
@@ -172,6 +173,9 @@ public sealed partial class CombatUnit : MonoBehaviour
         if(visual!=null) visual.transform.localPosition=Vector3.zero;
         if(ring!=null) {
             ring.transform.position=transform.position+Vector3.up*.04f;
+            int tint=Alive ? team : -2;
+            if(tinted==ring && tint==lastTint)return;
+            tinted=ring;lastTint=tint;
             ring.startColor=ring.endColor=Alive ? (team==2 ? new Color(1,.8f,.2f) : team==0 ? new Color(.2f,.85f,1) : new Color(1,.25f,.2f)) : Color.gray;
         }
     }

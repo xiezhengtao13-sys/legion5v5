@@ -13,7 +13,7 @@ public interface IHeroCommands
 }
 
 // Input and later AI use the same commands; no actor reads the selection menu.
-public sealed class HeroActor : MonoBehaviour,IHeroCommands
+public sealed partial class HeroActor : MonoBehaviour,IHeroCommands
 {
     public CombatDemo Combat { get; private set; }
     public CombatUnit Unit { get; private set; }
@@ -42,7 +42,7 @@ public sealed class HeroActor : MonoBehaviour,IHeroCommands
     public void Initialize(CombatDemo combat,CombatUnit unit,NavMeshAgent agent,MapLoadoutSelection.Loadout source,HeroSkills skills)
     {
         Combat=combat;Unit=unit;Agent=agent;Skills=skills;Loadout=Snapshot(source);
-        Unit.actor=this;AttackTarget=null;pathAt=0;Deaths=Revivals=0;Ready=true;initialSpeed=agent.speed;Progression=null;
+        ResetTravel();Unit.actor=this;AttackTarget=null;pathAt=0;Deaths=Revivals=0;Ready=true;initialSpeed=agent.speed;Progression=null;
         if(combat.progression!=null && combat.progression.Enabled) {
             Progression=GetComponent<HeroProgression>() ?? gameObject.AddComponent<HeroProgression>();Progression.Initialize(this,combat.progression);
         }
@@ -77,19 +77,16 @@ public sealed class HeroActor : MonoBehaviour,IHeroCommands
     }
     public bool Cast(int slot,Vector3 point,CombatUnit target=null) { return Active && Unit.Alive && Skills!=null && Skills.Cast(slot,point,target); }
     public void Stop(bool stopMovement=true) {
-        AttackTarget=null;if(Skills!=null) Skills.OnMove();
+        CancelTravel();AttackTarget=null;if(Skills!=null) Skills.OnMove();
         if(Unit!=null) { Unit.pendingTarget=null;if(Skills==null || !Skills.Spinning) Unit.motionUntil=0; }
         if(Agent!=null) Agent.updateRotation=true;
         if(stopMovement) Halt();
     }
     void Halt() { if(Navigable) { Agent.ResetPath();Agent.isStopped=true;Agent.velocity=Vector3.zero; } }
-    public bool Recall() {
-        if(!Active || !Unit.Alive || Unit.MovementLocked || Time.time<Unit.tauntUntil || Skills!=null && (Skills.Dashing || Skills.LockRecall) || !Navigable) return false;
-        Stop();return Agent.Warp(Unit.spawn);
-    }
     public void Tick() {
         if(!Active) return;
         if(!Unit.Alive) { if(Unit.canRespawn && Time.time>=Unit.respawnAt) Unit.Revive();return; }
+        if(Travelling && TickTravel())return;
         if(Unit.AttackLocked) {
             Unit.pendingTarget=null;
             if(Time.time<Unit.fearUntil && Unit.controlSource!=null && Unit.controlSource.Alive) {

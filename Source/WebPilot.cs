@@ -12,6 +12,9 @@ public sealed class WebPilot : MonoBehaviour {
     [DllImport("__Internal")] static extern void LegionFrame(string state);
     public static bool Touch {get; private set;}
     public static bool Economy {get; private set;}
+    public static bool Saver {get; private set;}
+    public static Camera View {get; private set;}
+    CombatUnit locked;
     CombatDemo game;
     SkillAimPreview preview;
     Vector2 aim;
@@ -21,7 +24,7 @@ public sealed class WebPilot : MonoBehaviour {
     bool aiming;
     void Cancel() {
         if(slotHeld<0)return;
-        slotHeld=-1;aiming=false;
+        slotHeld=-1;aiming=false;locked=null;
         if(preview)preview.EndTouch();
     }
     Vector2 stick;
@@ -30,7 +33,8 @@ public sealed class WebPilot : MonoBehaviour {
     string note="";
     [Serializable] sealed class Frame {
         public bool battle,menu,alive,aiming,valid,playing;
-        public int fps,slow,castCount;
+        public int fps,slow,castCount,slot,points;
+        public string[] blocked=new string[3];
         public string target;
         public int[] cost=new int[3];
         public string note;
@@ -47,19 +51,27 @@ public sealed class WebPilot : MonoBehaviour {
         bridge.game=FindObjectOfType<CombatDemo>();
         bridge.preview=FindObjectOfType<SkillAimPreview>();
         Application.runInBackground=false;
-        bridge.Quality(false);
+        bridge.Quality(0);
     }
-    void Quality(bool reduced){
-        Economy=low=reduced;
+    void Quality(int level){
+        Saver=level==2;
+        Economy=low=level!=0;
         QualitySettings.vSyncCount=0;
-        Application.targetFrameRate=low ? 30 : -1;
+        SetRate();
         QualitySettings.shadows=ShadowQuality.Disable;
         QualitySettings.antiAliasing=0;
         QualitySettings.pixelLightCount=low ? 1 : 2;
         if(game && game.demo && game.demo.view){
+            View=game.demo.view;
             game.demo.view.allowMSAA=false;
             game.demo.view.allowHDR=!low;
         }
+    }
+    int appliedRate=-2;
+    void SetRate(){
+        int cap=game && game.Paused ? 10 : game && game.selection && game.selection.MenuOpen ? (low ? 15 : 30) :
+            Saver ? 20 : low ? 30 : -1;
+        if(appliedRate!=cap){Application.targetFrameRate=cap;appliedRate=cap;}
     }
     bool Ready => game && game.RoundActive && !game.Paused && !game.selection.MenuOpen &&
         game.Player && game.Player.actor && game.skills && game.progression &&
@@ -73,6 +85,7 @@ public sealed class WebPilot : MonoBehaviour {
     void OnApplicationFocus(bool active){if(!active){StopStick();Cancel();}}
     void Update(){
         if(!game)return;
+        SetRate();
         Touch=requested && game.Compact;
         if(!Touch || !Ready || !game.Player.Alive){if(moving || stick!=Vector2.zero)StopStick();Cancel();return;}
         if(slotHeld>=0 && Time.unscaledTime>=retargetAt) {
@@ -112,9 +125,10 @@ public sealed class WebPilot : MonoBehaviour {
             float distance=delta.magnitude;
             if(distance>range+u.HitRadius || !game.Seen(src.team,u) || !game.CanDamage(src,u))continue;
             float dot=dir==Vector3.zero ? 1 : Vector3.Dot(dir,delta.normalized);
-            if(dot<.82f)continue;
+            bool held=!basic && aiming && locked==u;
+            if(dot<(held ? .79f : .84f))continue;
             float cost=(dir==Vector3.zero ? distance : Mathf.Abs(distance-reach))+(1-dot)*42+(u.kind==Kind.Hero ? 0 : 3);
-            if(!basic && aiming && frame.target==u.label)cost-=.4f;
+            if(held)cost-=.65f;
             if(basic && !game.InRange(src,u))cost+=10;
             if(cost<score){best=u;score=cost;}
         }
@@ -133,6 +147,7 @@ public sealed class WebPilot : MonoBehaviour {
             (stick.sqrMagnitude>.01f ? Direction(stick) : game.Player.transform.forward);
         var point=(!manual || targeted) && target ? target.transform.position : game.Player.transform.position+dir*distance;
         if(showing){
+            locked=target;
             frame.target=target ? target.label : "";
             aiming=true;
             if(preview)preview.TouchPoint(slot,point,target);
@@ -145,8 +160,8 @@ public sealed class WebPilot : MonoBehaviour {
     [Preserve] public void InputEvent(string message){
         var fields=message.Split(',');
         if(fields[0]=="touch"){requested=fields.Length>1 && fields[1]=="1";StopStick();reportAt=0;return;}
-        if(fields[0]=="quality"){Quality(fields.Length>1 && fields[1]=="1");return;}
-        if(fields[0]=="reset"){StopStick();return;}
+        if(fields[0]=="quality"){Quality(fields.Length>1 && int.TryParse(fields[1],out int mode) ? mode : 0);return;}
+        if(fields[0]=="reset"){StopStick();Cancel();return;}
         if(fields[0]=="cancel"){Cancel();reportAt=0;return;}
         if(!Ready || !Touch || !game.Player.Alive)return;
         int slot;
@@ -168,7 +183,7 @@ public sealed class WebPilot : MonoBehaviour {
                 if(fields[0]!="walk"){
                     if(slot<0 || slot>=3)return;
                     if(fields[0]=="skill"){Resolve(slot,d,false);break;}
-                    if(slotHeld!=slot)reportAt=0;
+                    if(slotHeld!=slot){game.Player.actor.CancelTravel();game.Sight?.CancelEye();locked=null;reportAt=0;}
                     aim=d;slotHeld=slot;retargetAt=0;return;
                 }
                 if(d.sqrMagnitude<.01f){StopStick();break;}
@@ -197,13 +212,13 @@ public sealed class WebPilot : MonoBehaviour {
         reportAt=now+(battle ? (aiming ? .075f : .145f) : .75f);
         if(!playing && !frame.playing && frame.menu==menu)return;
         frame.playing=playing;frame.menu=menu;frame.battle=battle;frame.alive=battle && game.Player.Alive;
-        frame.aiming=aiming;frame.valid=aiming && preview && preview.PreviewValid;
+        frame.slot=slotHeld;frame.aiming=aiming;frame.valid=aiming && preview && preview.PreviewValid;
         if(!aiming)frame.target="";
         if(battle){
-            var p=game.Player.actor.Progression;
+            var p=game.Player.actor.Progression;frame.points=p.SkillPoints;
             for(int i=0;i<3;i++){
                 var s=game.skills.CurrentSkill(i);
-                frame.skill[i]=s.name;frame.rank[i]=p.Rank(i);
+                frame.blocked[i]=game.skills.BlockReason(i);frame.skill[i]=s.name;frame.rank[i]=p.Rank(i);
                 frame.cost[i]=game.skills.Mana<s.cost ? 1 : 0;
                 frame.cooldown[i]=s.restored && p.Level<s.required ? -s.required :
                     Mathf.CeilToInt(game.skills.Remaining(i)*10);

@@ -47,9 +47,9 @@ public sealed class DemoEffects : MonoBehaviour
             var main=system.main;main.stopAction=ParticleSystemStopAction.None;
 #if UNITY_WEBGL
             if(WebPilot.Economy && main.maxParticles>24) {
-                main.maxParticles=Mathf.Clamp(main.maxParticles*2/3,24,96);
+                main.maxParticles=WebPilot.Saver ? Mathf.Clamp(main.maxParticles/2,16,48) : Mathf.Clamp(main.maxParticles*2/3,24,96);
                 var emissionBudget=system.emission;
-                emissionBudget.rateOverTimeMultiplier*=.72f;
+                emissionBudget.rateOverTimeMultiplier*=WebPilot.Saver ? .48f : .72f;
             }
 #endif
             if(spec.id=="900_56" && !PreviewBladeMesh && system.name=="p_flare03_6") {
@@ -78,6 +78,13 @@ public sealed class DemoEffects : MonoBehaviour
         var root=Play(spec,position,rotation,null,float.PositiveInfinity,true);if(root!=null && tower) TowerProjectiles++;return root;
     }
     public void Impact(Spec spec,CombatUnit unit) {
+#if UNITY_WEBGL
+        if(!spec?.prefab || !unit)return;
+        if(WebPilot.Economy && WebPilot.View) {
+            var v=WebPilot.View.WorldToViewportPoint(unit.transform.position);
+            if(v.z<=0 || v.x<-.18f || v.y<-.22f || v.x>1.18f || v.y>1.22f)return;
+        }
+#endif
         var root=unit!=null && !unit.Alive ? Play(spec,unit.transform.position,unit.transform.rotation) : OnUnit(spec,unit);
         if(root!=null) Impacts++;
     }

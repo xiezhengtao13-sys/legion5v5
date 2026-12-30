@@ -17,6 +17,7 @@ public sealed class CompanionPractice : MonoBehaviour
         if(!combat.RoundActive || !combat.Player.Alive || combat.structures.MatchEnded) return false;
         var player=combat.Player.actor;var source=combat.selection.loadouts.FirstOrDefault(l=>l.heroId==player.Loadout.heroId && l.skinId!=player.Loadout.skinId && l.weaponId!=player.Loadout.weaponId)
             ?? combat.selection.loadouts.First(l=>l.heroId==player.Loadout.heroId);
+        if(!source.prefab)source=player.Loadout;
         NavMeshHit hit;
         if(!NavMesh.SamplePosition(combat.Player.transform.position-combat.Player.transform.forward*3, out hit,2,NavMesh.AllAreas)) return false;
         Companion=combat.SpawnHero(source,combat.Player.team,hit.position,"协同 · "+source.heroName);

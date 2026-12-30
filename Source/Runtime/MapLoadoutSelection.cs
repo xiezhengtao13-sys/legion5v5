@@ -9,6 +9,9 @@ public sealed class MapLoadoutSelection : MonoBehaviour
         public string heroId, skinId, weaponId;
         public string heroName;
         public GameObject prefab;
+#if UNITY_WEBGL
+        public uint webCrc;
+#endif
         public float previewYaw;
         public float health,damage,range,projectileSpeed,respawn;
         public DemoEffects.Spec projectile,muzzle,muzzle2,impact,cast;
@@ -62,19 +65,95 @@ public sealed class MapLoadoutSelection : MonoBehaviour
     }
 
     float nextPreview;
+    Loadout[] menuHeroes;
     void Update()
     {
         if(MenuOpen && Time.unscaledTime>=nextPreview) {
             previewCamera.Render();
+#if UNITY_WEBGL
+            nextPreview=Time.unscaledTime+(WebPilot.Economy ? .062f : .04f);
+#else
             nextPreview=Time.unscaledTime+.04f;
+#endif
         }
         if(!automated && !MenuOpen && Input.GetKeyDown(KeyCode.Tab)) OpenMenu();
         if(!automated && MenuOpen && Input.GetKeyDown(KeyCode.Escape)) Application.Quit();
     }
 
+#if UNITY_WEBGL && !UNITY_EDITOR
+    readonly System.Collections.Generic.Dictionary<string,AssetBundle> loaded=new System.Collections.Generic.Dictionary<string,AssetBundle>();
+    bool waiting;
+    string loading="",failure="";
+    int done;
+    void TrimHeroes() {
+        foreach(string id in loaded.Keys.Where(id=>id!=Selected.heroId).ToArray()) {
+            foreach(var item in loadouts)if(item.heroId==id)item.prefab=null;
+            loaded[id].Unload(true);
+            loaded.Remove(id);
+        }
+    }
+    System.Collections.IEnumerator ReleaseAfterRound() {
+        // Wait for Destroy(arena) and all actor shutdown callbacks to finish.
+        yield return null;
+        if(MenuOpen && !waiting)TrimHeroes();
+    }
+    System.Collections.IEnumerator FetchHero(int index) {
+        var item=loadouts[index];
+        string id=item.heroId;
+        if(!loaded.TryGetValue(id,out var bundle)) {
+            var path=new Uri(new Uri(Application.absoluteURL),"Heroes/hero"+id+"-"+item.webCrc+".bin").AbsoluteUri;
+            for(int attempt=0;attempt<2 && !bundle;attempt++) {
+                using(var req=UnityEngine.Networking.UnityWebRequestAssetBundle.GetAssetBundle(
+                    attempt==0 ? path : path+"?retry=1",item.webCrc)) {
+                    req.timeout=25;
+                    yield return req.SendWebRequest();
+                    if(req.result==UnityEngine.Networking.UnityWebRequest.Result.Success)
+                        bundle=UnityEngine.Networking.DownloadHandlerAssetBundle.GetContent(req);
+                }
+            }
+            if(bundle)loaded.Add(id,bundle);
+        }
+        if(bundle) {
+            var asset=bundle.LoadAssetAsync<GameObject>("p"+index);
+            yield return asset;
+            item.prefab=asset.asset as GameObject;
+        }
+        if(!item.prefab)failure=item.heroName+" 加载失败，请重试";
+        done++;
+    }
+    System.Collections.IEnumerator LoadHeroes(int index) {
+        waiting=true;done=0;failure="";
+        bool launch=index<0;
+        var queue=launch ? combat.Legion.Roster(Selected.heroId).Where(item=>!item.prefab)
+            .Select(item=>Array.IndexOf(loadouts,item)).ToArray() : new[]{index};
+        // Limit simultaneous downloads and decompression on mobile devices.
+        int sent=0;
+        while(done<queue.Length) {
+            loading=(launch ? "正在准备阵容" : "正在加载 "+loadouts[index].heroName)+"   "+done+" / "+queue.Length;
+            while(sent<queue.Length && sent-done<3 && failure=="")StartCoroutine(FetchHero(queue[sent++]));
+            if(failure!="" && done==sent)break;
+            yield return null;
+        }
+        waiting=false;
+        if(failure!=""){
+            if(!PreviewVisual){var reason=failure;Select(0);failure=reason;}
+            TrimHeroes();yield break;
+        }
+        if(launch)EnterMap();
+        else Select(index);
+    }
+#endif
+
     public bool Select(int index)
     {
-        if(index<0 || index>=loadouts.Length || loadouts[index].prefab==null) return false;
+        if(index<0 || index>=loadouts.Length)return false;
+#if UNITY_WEBGL && !UNITY_EDITOR
+        if(waiting)return false;
+        if(!loadouts[index].prefab){StartCoroutine(LoadHeroes(index));return true;}
+        failure="";
+        if(Selected.heroId!=loadouts[index].heroId)StartCoroutine(ReleaseAfterRound());
+#endif
+        if(loadouts[index].prefab==null)return false;
         SelectedIndex=index; previewYaw=Selected.previewYaw;
         if(previewTexture==null) return true;
         Retire(PreviewVisual);
@@ -95,6 +174,9 @@ public sealed class MapLoadoutSelection : MonoBehaviour
         if(combat!=null) combat.EndRound();
         demo.Stop(); demo.controlsEnabled=false; rig.controlsEnabled=false;
         MenuOpen=true;
+#if UNITY_WEBGL && !UNITY_EDITOR
+        StartCoroutine(ReleaseAfterRound());
+#endif
         if(PlayerVisual!=null) PlayerVisual.SetActive(false);
         if(PreviewVisual!=null) PreviewVisual.SetActive(true);
         if(previewTexture && !previewTexture.IsCreated())previewTexture.Create();
@@ -102,6 +184,12 @@ public sealed class MapLoadoutSelection : MonoBehaviour
 
     public bool EnterMap()
     {
+#if UNITY_WEBGL && !UNITY_EDITOR
+        if(waiting)return false;
+        if(combat && combat.Legion!=null && combat.Legion.Roster(Selected.heroId).Any(l=>!l.prefab)){
+            StartCoroutine(LoadHeroes(-1));return false;
+        }
+#endif
         if(Selected.prefab==null) return false;
         demo.Stop();
         foreach(Transform child in demo.pawn) Retire(child.gameObject);
@@ -181,10 +269,17 @@ public sealed class MapLoadoutSelection : MonoBehaviour
         float scale=Mathf.Min(Screen.width/1280f,Screen.height/720f);
         GUI.matrix=Matrix4x4.TRS(new Vector3((Screen.width-1280*scale)*.5f,(Screen.height-720*scale)*.5f,0),Quaternion.identity,Vector3.one*scale);
         GUI.skin.font=font;
+        if(!MenuOpen && combat && combat.Map!=null) {
+            combat.DrawHud();GUI.skin.font=previousFont;GUI.matrix=matrix;return;
+        }
         var title=new GUIStyle(GUI.skin.label) { fontSize=24 };
         var label=new GUIStyle(GUI.skin.label) { fontSize=18, wordWrap=true };
         var button=new GUIStyle(GUI.skin.button) { fontSize=17 };
         if(MenuOpen) {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            bool interact=GUI.enabled;
+            GUI.enabled=interact && !waiting;
+#endif
             GUI.Box(new Rect(150,40,980,640),"");
             GUI.Label(new Rect(185,65,860,45),L("选择英雄 · 皮肤 · 武器","Choose hero / skin / weapon"),title);
             if(combat && combat.Legion!=null) combat.Legion.Menu(button);
@@ -199,7 +294,7 @@ public sealed class MapLoadoutSelection : MonoBehaviour
             if(GUI.Button(new Rect(200,590,165,40),L("向左转","Rotate left"),button)) RotatePreview(-45);
             if(GUI.Button(new Rect(380,590,165,40),L("向右转","Rotate right"),button)) RotatePreview(45);
             GUILayout.BeginArea(new Rect(620,120,470,combat && combat.Legion!=null ? 415 : 465));
-            var heroes=loadouts.GroupBy(r=>r.heroId).Select(g=>g.First()).ToArray();
+            var heroes=menuHeroes ??= loadouts.GroupBy(r=>r.heroId).Select(g=>g.First()).ToArray();
             int pages=(heroes.Length+9)/10,page=Array.FindIndex(heroes,x=>x.heroId==Selected.heroId)/10;
             GUILayout.BeginHorizontal();
             GUILayout.Label("英雄   "+(page+1)+" / "+pages,label);
@@ -254,6 +349,17 @@ public sealed class MapLoadoutSelection : MonoBehaviour
             if(combat!=null && combat.skills!=null) GUI.Label(new Rect(620,583,470,26),"Q / W / E："+string.Join(" · ",Selected.skills.Select(s=>s.name)),label);
             else if(Selected.cast!=null && Selected.cast.prefab!=null) GUI.Label(new Rect(620,583,470,26),L("Q：特效展示","Q: effect showcase"),label);
             if(GUI.Button(new Rect(620,620,470,46),combat && combat.Legion!=null ? (combat.Legion.Enabled ? "开始 5v5 人机对战  ·  "+combat.Legion.Role : "进入自由练习") : L("进入 5v5 地图","Enter 5v5 map"),button)) EnterMap();
+#if UNITY_WEBGL && !UNITY_EDITOR
+            GUI.enabled=interact;
+            if(waiting || failure!="") {
+                var color=GUI.color;
+                GUI.color=new Color(.04f,.10f,.15f,.97f);
+                var notice=new Rect(335,306,610,82);
+                GUI.DrawTexture(notice,Texture2D.whiteTexture);
+                GUI.color=color;
+                GUI.Label(notice,waiting ? loading : failure,new GUIStyle(title){alignment=TextAnchor.MiddleCenter});
+            }
+#endif
         } else if(combat==null || !combat.Paused && combat.Map==null) {
             GUI.Label(new Rect(14,210,420,32),Selected.heroId+" / "+Selected.skinId+" / "+Selected.weaponId,label);
             if(GUI.Button(new Rect(990,14,275,40),L("返回选择（Tab）","Choose loadout (Tab)"),button)) OpenMenu();
@@ -267,6 +373,9 @@ public sealed class MapLoadoutSelection : MonoBehaviour
     {
         if(previewTexture!=null) { if(previewCamera!=null) previewCamera.targetTexture=null; previewTexture.Release(); Destroy(previewTexture); }
         if(InterfaceCapture!=null) { InterfaceCapture.Release(); Destroy(InterfaceCapture); }
+#if UNITY_WEBGL && !UNITY_EDITOR
+        foreach(var bundle in loaded.Values)bundle.Unload(true);
+#endif
         if(font!=null) Destroy(font);
     }
 }

@@ -51,9 +51,13 @@ public sealed class BattleMap {
         Vector2 gui=new Vector2(Input.mousePosition.x-Screen.width*.5f,Screen.height*.5f-Input.mousePosition.y)/scale+new Vector2(640,360);
         if(!Panel.Contains(gui)) return false;
         if(Tiles.Contains(gui) && !combat.structures.MatchEnded) {
-            if(Input.GetMouseButtonDown(0)) combat.selection.rig.Inspect(Unproject(gui));
+            if(Input.GetMouseButtonDown(0)) {
+                if(combat.Player.actor.TravelAim>0)combat.Player.actor.TravelTo(Unproject(gui),true);
+                else combat.selection.rig.Inspect(Unproject(gui));
+            }
             if(Input.GetMouseButtonDown(1)) {
-                if(combat.Sight!=null && combat.Sight.armed)combat.Sight.CancelEye();
+                if(combat.Player.actor.TravelAim>0)combat.Player.actor.CancelTravel();
+                else if(combat.Sight!=null && combat.Sight.armed)combat.Sight.CancelEye();
                   else if(combat.skills.ArmedSlot>=0) combat.skills.CancelAim();
                 else combat.Move(Unproject(gui));
             }
@@ -86,7 +90,7 @@ public sealed class BattleMap {
         GUI.color=mint;
         GUI.Label(new Rect(165,23,132,28),player.health.ToString("0")+" / "+player.maxHealth.ToString("0"),new GUIStyle(text){alignment=TextAnchor.MiddleRight});
         GUI.color=old;
-        GUI.Label(new Rect(28,73,272,26),"击倒  "+combat.Kills+"       死亡  "+combat.PlayerDeaths+"       R  回泉水",text);
+        GUI.Label(new Rect(28,73,272,26),"击倒  "+combat.Kills+"       死亡  "+combat.PlayerDeaths+"       B  回泉水",text);
         GUI.Label(new Rect(28,103,272,54),combat.Status,text);
         Fill(new Rect(14,176,300,137),dark);
         int Towers(int team) => s.Units.Count(u=>u.team==team && u.kind==CombatUnit.Kind.Tower && u.Alive);
@@ -108,7 +112,7 @@ public sealed class BattleMap {
         if(GUI.Button(new Rect(1001,24,253,40),"返回选择（Tab）",new GUIStyle(GUI.skin.button){fontSize=17})) {
             combat.selection.OpenMenu();GUIUtility.ExitGUI();
         }
-        GUI.Label(new Rect(1003,74,250,51),"F  全图总览      空格  跟随英雄\n滚轮  缩放      Esc  暂停",text);
+        GUI.Label(new Rect(1003,74,250,51),"M  全图总览      空格  跟随英雄\n滚轮  缩放      Esc  暂停",text);
     }
     public void Draw() {
         if(Event.current.type!=EventType.Repaint) return;

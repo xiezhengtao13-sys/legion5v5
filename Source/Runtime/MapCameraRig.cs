@@ -6,6 +6,7 @@ public sealed class MapCameraRig : MonoBehaviour
     public Transform target;
     public Vector3[] overviewPoints;
     public bool controlsEnabled=true;
+    internal BattleProgression shop;
     public float yaw=45, pitch=55, followZoom=12;
     public bool Overview { get; private set; }
     Vector3 focus, focusVelocity;
@@ -23,8 +24,8 @@ public sealed class MapCameraRig : MonoBehaviour
     void LateUpdate()
     {
         if(Time.timeScale==0) return;
-        if(controlsEnabled) {
-            if(Input.GetKeyDown(KeyCode.F)) ToggleOverview();
+        if(controlsEnabled && (!shop || !shop.ShopOpen)) {
+            if(Input.GetKeyDown(KeyCode.M)) ToggleOverview();
             if(Input.GetKeyDown(KeyCode.Space)) SetOverview(false);
             if(!Overview && Input.mouseScrollDelta.y!=0) SetZoom(followZoom-Input.mouseScrollDelta.y);
         }

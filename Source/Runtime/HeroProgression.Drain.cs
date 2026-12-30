@@ -8,7 +8,7 @@ public sealed partial class HeroProgression {
     public float DrainCooldown=>Mathf.Max(0,drainReady-Time.time);
     public float DrainHaste=>Time.time<hasDrainSpeedUntil ? DrainRules.Speed : 0;
     public string DrainLabel=>Time.time<drainNoticeUntil ? drainNotice : DrainCooldown>0 ?
-        "双斧汲取  "+Mathf.CeilToInt(DrainCooldown)+" 秒" : "D  双斧汲取 · 指向敌方英雄（6 米）";
+        "双斧汲取  "+Mathf.CeilToInt(DrainCooldown)+" 秒" : "H  双斧汲取 · 指向敌方英雄（6 米）";
     bool Notice(string text,bool ok=false) {
         Message=drainNotice=text;drainNoticeUntil=Time.time+1.2f;return ok;
     }

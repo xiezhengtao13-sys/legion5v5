@@ -88,7 +88,12 @@ public sealed partial class TeamVision {
         int x1=Mathf.Min(Size-1,(int)(center.x+r+2)),y1=Mathf.Min(Size-1,(int)(center.z+r+2));
         for(int y=y0;y<=y1;y++) {
             float dz=y+.5f-center.z;
-            for(int x=x0;x<=x1;x++) {
+            // Only visit columns which can contribute a positive falloff.
+            float extent=r*r+4*r-dz*dz;
+            if(extent<0)continue;
+            float half=Mathf.Sqrt(extent);
+            int last=Mathf.Min(x1,Mathf.FloorToInt(center.x+half));
+            for(int x=Mathf.Max(x0,(int)(center.x-half-.5f));x<=last;x++) {
                 int i=y*Size+x;
                 if(mask[i]==255 || !trueSight && patches[i]!=0 && patches[i]!=patch)continue;
                 float dx=x+.5f-center.x;
@@ -141,9 +146,9 @@ public sealed partial class TeamVision {
         if(!texture)return;
         bool trace=game.Legion.developer && game.Legion.trace;
         int source=Cell(game.Player.transform.position);
-        int stride=Size/texture.width;
+        int width=texture.width,stride=Size/width;
         for(int j=0;j<pixels.Length;j++) {
-            int i=stride==1 ? j : ((j/texture.width)*Size+j%texture.width)*stride;
+            int i=stride==1 ? j : ((j/width)*Size+j%width)*stride;
             byte alpha=(byte)((255-light[0][i])*(patches[i]>0 ? 165 : 140)/255);
             if(trace && cell[i]>=0 && source>=0 && Mathf.Abs(cell[i]%200-source%200)<=12 && Mathf.Abs(cell[i]/200-source/200)<=12) {
                 pixels[j]=Blocked(source,cell[i]) ? new Color32(234,84,47,145) : new Color32(27,211,188,42);continue;

@@ -46,7 +46,7 @@ public sealed partial class LegionMatch {
         developer=Choices(914,89,developer ? 1 : 0,new[]{"玩家","开发者"})==1;
     }
     public bool HudHit(Vector2 p) {
-        if(game.progression.ShopOpen)return true;
+        if(game.progression.ShopOpen || new Rect(14,142,300,65).Contains(p))return true;
 #if UNITY_WEBGL
         if(WebPilot.Touch)return p.y<70 || p.x<320 && p.y<140 || p.x>1018 && p.y<310 ||
             p.y>580 || p.y>385 && p.x<330 || p.x>915 && p.y>328 || board && new Rect(335,144,640,410).Contains(p);
@@ -63,6 +63,16 @@ public sealed partial class LegionMatch {
         if(game.Sight.Revealed(u))return "已暴露";
         return game.Sight.Brush(u.transform.position)==0 ? Role : "草丛中";
     }
+    void TravelControls(HeroActor a) {
+        bool flash=a.TravelAim==1,tp=a.TravelAim==2;
+        if(Press(new Rect(14,146,146,56),flash ? "取消闪现" : a.FlashCD>0 ? "闪现 "+Mathf.CeilToInt(a.FlashCD)+"s" : "D  闪现",flash ? gold : a.FlashCD>0 ? soft : mint))a.AimTravel(1);
+        if(Press(new Rect(166,146,148,56),tp ? "取消传送" : a.TeleportCD>0 ? "传送 "+Mathf.CeilToInt(a.TeleportCD)+"s" : "F  传送",tp ? gold : a.TeleportCD>0 ? soft : blue))a.AimTravel(2);
+        var msg=a.TravelText;
+        if(msg.Length==0)return;
+        Box(new Rect(396,146,488,56),gold);
+        Text(new Rect(400,148,480,44),msg,19,gold);
+        if(a.Travelling)Bar(new Rect(405,191,470,6),a.Progress,mint);
+    }
     internal void PlayerHud() {
         var u=game.Player;var a=u.actor;var p=a.Progression;var s=a.Skills;
         if(!a || !p || !s || game.structures.MatchEnded || game.progression.ShopOpen)return;
@@ -77,13 +87,16 @@ public sealed partial class LegionMatch {
         Text(new Rect(734,16,96,42),kills[1]+"   红",21,red);
         Text(new Rect(550,12,180,31),(sec/60).ToString("00")+":"+(sec%60).ToString("00"),22,Color.white);
         Text(new Rect(550,41,180,22),Enabled ? tiers[difficulty]+"   ·   第 "+game.structures.Waves+" 波" : "自由练习",13,soft);
+        TravelControls(a);
         if(Enabled && Press(new Rect(1010,14,119,41),"战况  F9",soft))Toggle();
         if(Press(new Rect(1139,14,127,41),"暂停  Esc",soft))game.Pause(true);
 #if UNITY_WEBGL
         if(WebPilot.Touch){
             Box(new Rect(340,597,570,114),line);
             if(Press(new Rect(348,605,132,47),p.Gold+" 金 · 商店",gold))game.progression.SetShop(true);
-            if(Press(new Rect(348,656,132,47),"回城",soft))a.Recall();
+            if(Press(new Rect(348,656,132,47),a.Travelling ? "中断吟唱" : "回城 6s",soft)){
+                if(a.Travelling)a.CancelTravel();else a.Recall();
+            }
             Bar(new Rect(494,605,196,12),u.health/u.maxHealth,mint);
             Bar(new Rect(696,605,202,12),s.Mana/Mathf.Max(1,a.MaxMana),blue);
             Text(new Rect(494,619,196,25),"生命 "+(int)u.health+" / "+(int)u.maxHealth,16,mint);
@@ -103,7 +116,7 @@ public sealed partial class LegionMatch {
         }
 #endif
         Box(new Rect(14,597,306,109),line);
-        if(Press(new Rect(24,607,147,37),p.Gold+" 金   商店 B",gold))game.progression.SetShop(true);
+        if(Press(new Rect(24,607,147,37),p.Gold+" 金   商店 P",gold))game.progression.SetShop(true);
         Text(new Rect(172,605,145,39),"补兵 "+playerCS+"   "+playerKills+" / "+a.Deaths,15,soft);
         for(int i=0;i<6;i++) {
             Rect cell=new Rect(24+i*48,654,41,41);
@@ -120,7 +133,7 @@ public sealed partial class LegionMatch {
         }
         if(game.selection.rig.Overview) {
             Box(new Rect(14,548,306,42),line);
-            Text(new Rect(15,549,304,40),"F 返回战场    空格跟随英雄",15,mint);
+            Text(new Rect(15,549,304,40),"M 返回战场    空格跟随英雄",15,mint);
             return;
         }
         Box(new Rect(331,597,638,109),line);
@@ -128,21 +141,31 @@ public sealed partial class LegionMatch {
         Text(new Rect(343,618,292,19),"生命  "+(int)u.health+" / "+(int)u.maxHealth,13,mint);
         Bar(new Rect(645,608,218,8),s.Mana/Mathf.Max(1,a.MaxMana),blue);
         Text(new Rect(645,618,218,19),a.MaxMana>0 ? "资源  "+(int)s.Mana+" / "+(int)a.MaxMana : "无消耗",13,blue);
-        if(Press(new Rect(873,605,84,31),"回城 R",gold))a.Recall();
+        if(Press(new Rect(873,605,84,31),a.Travelling ? "取消" : "B 回城",gold)){
+            if(a.Travelling)a.CancelTravel();else a.Recall();
+        }
         for(int i=0;i<3;i++) {
             float x=343+i*207;
             var skill=s.CurrentSkill(i);float cd=s.Remaining(i);
-            bool locked=skill.restored && skill.required>p.Level;
-            Rect cell=new Rect(x,641,168,54);
-            Box(cell,s.ArmedSlot==i ? gold : cell.Contains(Event.current.mousePosition) ? blue : line);
-            if(skill.icon)GUI.DrawTexture(new Rect(x+5,646,44,44),skill.icon,ScaleMode.ScaleToFit);
-            Text(new Rect(x+50,643,117,24),"QWE"[i]+"  "+skill.name.Split('/')[0],15,Color.white);
-            string note=locked ? skill.required+" 级解锁" : cd>0 ? cd.ToString("0.0")+" 秒" : skill.charges>0 ? "储能 "+s.Charges(i) : s.Mana<skill.cost ? "资源不足" : "就绪";
-            Text(new Rect(x+49,668,118,21),"Lv."+p.Rank(i)+"   "+note,12,locked || cd>0 ? soft : mint);
-            if(GUI.Button(cell,new GUIContent("",skill.description),GUIStyle.none) && !locked && cd<=0 && u.Alive)s.Arm(i);
-            if(p.CanUpgrade(i)) {
-                if(Press(new Rect(x+171,641,29,54),"+",gold,"Ctrl + "+"QWE"[i]))p.Upgrade(i);
-            } else Text(new Rect(x+170,641,30,54),"·",18,line);
+            string block=s.BlockReason(i);
+            bool usable=cd<=0 && block.Length==0;
+            Rect cell=new Rect(x,637,154,59);
+            var tone=s.ArmedSlot==i ? gold : usable ? mint : cd>0 ? new Color(1,.64f,.32f) : soft;
+            Box(cell,tone);
+            if(skill.icon)GUI.DrawTexture(new Rect(x+4,644,44,44),skill.icon,ScaleMode.ScaleToFit);
+            if(!usable)Fill(new Rect(x+4,644,44,44),new Color(.01f,.03f,.07f,.66f));
+            Text(new Rect(x+47,639,106,25),"QWE"[i]+"  "+skill.name.Split('/')[0],16,Color.white);
+            string note=cd>0 ? "冷却 "+cd.ToString("0.0")+"s" : !usable ? block : s.ArmedSlot==i ? "瞄准中" : skill.charges>0 ? "可用 ×"+s.Charges(i) : "可用";
+            Text(new Rect(x+46,664,108,28),note,17,tone);
+            Text(new Rect(x+2,674,46,20),"Lv."+p.Rank(i),13,Color.white);
+            if(GUI.Button(cell,new GUIContent("",skill.description),GUIStyle.none) && usable) {
+                a.CancelTravel();game.Sight?.CancelEye();s.Arm(i);
+            }
+            if(p.CanUpgrade(i)){
+                var up=new Rect(x+157,637,45,59);
+                Fill(up,gold);Text(up,"升级",17,ink);
+                if(GUI.Button(up,new GUIContent("","升级 "+skill.name+" · Ctrl + "+"QWE"[i]),GUIStyle.none))p.Upgrade(i);
+            }
         }
         Bar(new Rect(342,699,615,3),p.NextExperience>0 ? (float)p.Experience/p.NextExperience : 1,gold);
         string tip=GUI.tooltip;
@@ -151,9 +174,10 @@ public sealed partial class LegionMatch {
             GUI.Label(new Rect(344,502,612,84),tip,new GUIStyle(GUI.skin.label){fontSize=15,wordWrap=true,alignment=TextAnchor.MiddleLeft});
         } else {
             string hint=s.ArmedSlot>=0 ? s.Message : p.ActiveLabel();
-            if(string.IsNullOrEmpty(hint))hint="右键移动或攻击    Ctrl + Q/W/E 加点    F 全图    Tab 选人    F10 开发者";
+            if(p.SkillPoints>0 && s.ArmedSlot<0)hint="技能点 "+p.SkillPoints+"   ·   点击金色「升级」或按 Ctrl + Q / W / E";
+            if(string.IsNullOrEmpty(hint))hint="右键移动或攻击    Ctrl + Q/W/E 加点    M 全图    Tab 选人    F10 开发者";
             Box(new Rect(331,563,638,29),line);
-            Text(new Rect(334,564,632,27),hint,14,soft);
+            Text(new Rect(334,564,632,27),hint,16,p.SkillPoints>0 ? gold : soft);
         }
     }
 }
@@ -166,27 +190,24 @@ public sealed partial class LegionMatch {
         int y=developer || shop ? 564 : 68;
         bool baseShop=game.progression.InShop(a.Unit);
         int goldLeft=a.Progression.Gold;
-        float cd=b.ready-Time.time,active=b.active-Time.time;
         Box(new Rect(14,y,300,70),line);
         if(Press(new Rect(21,y+6,99,32),"G  购眼 50",baseShop && goldLeft>=EyeData.Price ? gold : soft,"在己方泉水购买，最多携带 3 个"))v.Buy(a);
         if(!shop) {
             if(Press(new Rect(125,y+6,83,32),"Z  "+(v.armed ? "取消" : "眼 "+b.count),v.armed ? gold : b.count>0 ? mint : soft))v.AimEye();
-            if(Press(new Rect(213,y+6,94,32),"X  "+(active>0 ? "扫描 "+Mathf.CeilToInt(active) : cd>0 ? Mathf.CeilToInt(cd)+" 秒" : "扫描"),active>0 ? gold : cd>0 ? soft : mint))v.Sweep(a);
+            Text(new Rect(209,y+6,99,32),"站定排眼 2s",14,soft);
         } else Text(new Rect(122,y+5,184,32),"侦查眼   "+b.count+" / 3     持续 90 秒",14,mint);
         int own=v.eyes.Count(e=>e.owner==a);
         string msg=b.removing!=null ? "排眼中   "+Mathf.Max(0,b.finish-Time.time).ToString("0.0")+" 秒" :
             v.armed ? (v.aimValid ? (v.snap>0 ? "推荐眼位 "+v.snap+"   Shift 手动" : "左键插眼    右键取消") : "超距或受阻")+"   "+v.aimDistance.ToString("0.0")+" / 8 米" :
             v.noticeUntil>Time.time ? v.notice :
-            active>0 ? "靠近敌眼并停留 2 秒排眼" : own>0 ? "已部署 "+own+"   最早到期 "+Mathf.CeilToInt(v.eyes.Where(e=>e.owner==a).Min(e=>e.expires)-Time.time)+" 秒" :
-            baseShop ? "泉水补给   眼位独立携带   "+b.count+" / 3" : "插眼 8 米    视野 7 米    扫描 5 米";
+            own>0 ? "已部署 "+own+"   最早到期 "+Mathf.CeilToInt(v.eyes.Where(e=>e.owner==a).Min(e=>e.expires)-Time.time)+" 秒" :
+            baseShop ? "泉水补给   眼位独立携带   "+b.count+" / 3" : "站在敌眼上 2 秒排眼";
         Text(new Rect(18,y+39,292,25),msg,14,b.removing!=null ? gold : v.armed ? v.aimValid ? mint : red : soft);
         if(b.removing!=null)Bar(new Rect(21,y+64,286,3),1-(b.finish-Time.time)/TeamVision.RemoveTime,gold);
-        else if(active>0)Bar(new Rect(21,y+64,286,3),active/TeamVision.Duration,gold);
-        else if(cd>0)Bar(new Rect(213,y+36,94,2),1-cd/TeamVision.SweepCooldown,mint);
         if(shop || !developer)return;
         Box(new Rect(14,640,300,66),line);
         int blueCount=v.eyes.Count(e=>e.team==0);
-        Text(new Rect(16,643,294,24),"蓝眼 "+blueCount+"    红眼 "+(v.eyes.Count-blueCount)+"    排眼 "+game.Heroes.Sum(h=>v.Bag(h).cleared)+"    扫描 "+game.Heroes.Sum(h=>v.Bag(h).scans),14,soft);
+        Text(new Rect(16,643,294,24),"蓝眼 "+blueCount+"    红眼 "+(v.eyes.Count-blueCount)+"    排眼 "+game.Heroes.Sum(h=>v.Bag(h).cleared),14,soft);
         if(Press(new Rect(21,670,92,29),"F7  遮挡",trace ? mint : soft))trace=!trace;
         string info=v.AreaCount+" 区  "+v.sites.Count+" 点    记录 "+v.IntelCount(0);
         if(trace && game.selection.rig.ProjectGround(Input.mousePosition,0,out var p)) {

@@ -64,50 +64,21 @@ internal sealed partial class LegionBrain {
         int want=role==3 && Tier>0 && match.Age>60 ? 2 : 1;
         if(v.Bag(actor).count<want && (role>=3 || p.Gold>=400))v.Buy(actor);
     }
-    Vector3 patrol;
-    float patrolUntil,patrolReady;
     internal bool CheckWards(CombatUnit enemy,bool urgent,int friends,int enemies) {
         var v=game.Sight;var b=v.Bag(actor);
-        bool specialist=role==3 || role==4;
         bool pressing=enemy && (Range(enemy)<7 || enemy.pendingTarget==u || enemies>friends || enemy.health<enemy.maxHealth*.35f);
         if(pressing || urgent || now-hurtAt<1.4f || hp<.47f || match.orders[team].defend) {
-            patrolUntil=b.claimUntil=0;return false;
+            b.claimUntil=0;return false;
         }
         if(b.removing!=null) {actor.Stop();state="排眼";return true;}
         var eye=v.Threat(actor,Tier==0 ? 3.8f : Tier==2 ? 11 : 8);
         if(eye!=null && !v.Assigned(actor,eye.point) && SafeLanding(eye.point)) {
             if(b.pursuit!=eye || b.claimUntil<=now)b.approaches++;
             b.pursuit=eye;
-            b.claim=eye.point;b.claimUntil=now+.85f;patrolUntil=0;
-            if(Tier>0 && now>=b.ready && Dist(pos,eye.point)<TeamVision.ScanRange && !v.Scanning(team,eye.point))v.Sweep(actor);
-            if(Dist(pos,eye.point)>1.8f)Walk(eye.point,"接近敌眼");
+            b.claim=eye.point;b.claimUntil=now+.85f;
+            if(Dist(pos,eye.point)>TeamVision.RemoveRange-.1f)Walk(eye.point,"接近敌眼");
             else {state="排眼";actor.Stop();}
             return true;
-        }
-        if(Tier==0 || enemy || now<b.ready)return false;
-        var lead=v.Lead(team,pos,Tier==2 ? 17 : 11);
-        if(lead!=null && !v.Assigned(actor,lead.point) && SafeLanding(lead.point) && !v.Scanning(team,lead.point)) {
-            patrol=lead.point;patrolUntil=now+1.25f;
-        }
-        if(now>=patrolUntil && now>=patrolReady && (specialist || Tier==2 || role==1 && p.Level>=4) && now>=rotateUntil && (camp==null || camp.target!=u)) {
-            patrolReady=now+1;
-            float best=role==3 && p.Level<4 ? 4 : Tier==2 ? 10 : 8;
-            foreach(var q in v.sites) {
-                float d=Dist(pos,q);
-                if(d>10 || v.Brush(q)==0 || v.Scanning(team,q) || v.Assigned(actor,q) || !SafeLanding(q))continue;
-                bool contested=match.Last(team,q,18)!=null || v.NearWard(team,q,12);
-                if(!contested && Dist(q,match.home[team])<58)continue;
-                float cost=d-(contested ? 2 : 0)-(Mathf.Abs(q.x-3)<14 ? 1.5f : 0);
-                if(cost>=best)continue;
-                best=cost;patrol=q;patrolUntil=now+3;
-            }
-        }
-        if(now>=patrolUntil || v.Assigned(actor,patrol))return false;
-        b.claim=patrol;b.claimUntil=now+.7f;
-        if(Dist(pos,patrol)>3.5f || !TeamVision.ClearWall(pos,patrol)) {Walk(patrol,"巡查眼位");return true;}
-        patrolUntil=0;patrolReady=now+12;
-        if(!v.Scanning(team,patrol) && v.Sweep(actor)) {
-            b.checks++;state="扫描眼位";actor.Stop();return true;
         }
         return false;
     }
@@ -122,8 +93,6 @@ internal sealed partial class LegionBrain {
             bool brush=v.Brush(pos)>0;
             var pit=match.orders[team].pit;
             bool river=pit!=null && Dist(pos,pit.center)<12;
-            if(Tier>0 && b.ready<=now && !v.Scanning(team,pos) && (risk && (brush || v.Lead(team,pos,6)!=null || role<3) || role>=3 && river || Tier==2 && brush && enemy && friends>0))
-                v.Sweep(actor);
             if(b.count>0 && now>=placeAfter && !v.NearWard(team,pos,5)) {
                 float best=float.NegativeInfinity;Vector3 spot=pos;
                 foreach(var q in v.sites) {

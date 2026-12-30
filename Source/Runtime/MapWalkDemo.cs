@@ -114,7 +114,6 @@ public sealed class MapWalkDemo : MonoBehaviour
             }
         }
         if(Input.GetKeyDown(KeyCode.S)) Stop();
-        if(Input.GetKeyDown(KeyCode.R)) { Stop(); agent.Warp(spawn); status="Returned to spawn"; }
         if(Input.GetKeyDown(KeyCode.Escape)) Application.Quit();
     }
 
