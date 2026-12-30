@@ -6,10 +6,12 @@
 <meta name="theme-color" content="#081318">
 <title>Legion 5v5 · 自由之战人机试玩</title>
 <link rel="icon" href="crest.svg">
-<link rel="stylesheet" href="screen.css?v=6">
-<link rel="stylesheet" href="touch.css?v=6">
-<script defer src="play.js?v=6"></script>
-<script defer src="touch.js?v=6"></script>
+<link rel="stylesheet" href="screen.css?v=72">
+<link rel="stylesheet" href="touch.css?v=72">
+<script defer src="play.js?v=72"></script>
+<script defer src="touch.js?v=72"></script>
+<link rel="stylesheet" href="gallery.css?v=72">
+<script defer src="gallery.js?v=72"></script>
 </head>
 <body>
 <header>
@@ -25,12 +27,21 @@
     <div id="stick" role="group" aria-label="移动摇杆"><b></b></div>
     <button id="halt">停</button>
     <button id="attack">普攻</button>
+    <button id="minion">补兵</button><button id="tower">推塔</button>
     <div id="skills"></div>
     <div id="skillPoints" hidden></div>
     <div id="aim" hidden><i></i><b></b></div>
     <div id="cancelTarget" hidden>取消</div>
     <div id="hint" hidden></div>
   </div>
+  <button id="rosterOpen" hidden>英雄图鉴</button>
+  <output id="trialStrip" hidden></output>
+  <button id="wake" hidden>已暂停 · 点此继续</button>
+  <dialog id="roster" aria-label="英雄图鉴">
+    <div class="headRow"><strong id="collection">英雄图鉴</strong><input id="heroSearch" type="search" placeholder="英雄名 / 造型编号" aria-label="搜索英雄或造型" autocomplete="off"><button autofocus id="rosterClose" aria-label="关闭图鉴">×</button></div>
+    <div id="shelf"><section><div id="catalog"></div><p id="noHero" hidden>未找到英雄，请换个名字或编号。</p></section><section id="details"></section></div>
+    <div id="tools"><button id="review">装载全部</button><button id="shortRun">15 分钟团战</button><button id="longRun">30 分钟团战</button><span id="reviewStatus"></span></div>
+  </dialog>
   <output id="stats" hidden aria-live="off"></output>
   <button id="quickQuality" aria-label="切换画质">画质</button>
   <button id="exit" aria-label="退出沉浸显示">退出全屏</button>
@@ -49,7 +60,7 @@
   </div>
 </section>
 <section class="bar">
-  <div><span class="dot"></span> <button id="meter" aria-pressed="false" title="查看帧耗时、战场负载和 WebAssembly 堆容量，开始试玩前可测页面刷新率">5v5 峡谷</button><span class="fade">　/　66 位英雄　·　三档难度</span></div>
+  <div><span class="dot"></span> <button id="meter" aria-pressed="false" title="查看帧耗时、战场负载和 WebAssembly 堆容量，开始试玩前可测页面刷新率">5v5 峡谷</button><span class="fade">　/　66 位英雄　·　169 款造型</span></div>
   <div class="actions"><button id="touch" aria-pressed="false">触控</button><button id="quality">画质</button><button id="help">指南</button><button id="full"><svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 7V2H7M13 2H18V7M18 13V18H13M7 18H2V13"/></svg> 全屏</button></div>
 </section>
 <p id="touchTip" hidden>建议横屏并选择玩家界面。左手移动，右手拖动瞄准，松手施放。长时间游玩可点画质切换至「省电」。</p>
@@ -60,8 +71,8 @@
   <form method="dialog"><button aria-label="关闭">×</button></form>
   <h3>操作指南</h3>
   <p>选择英雄与分路，点击「开始 5v5 人机对战」。英雄模型按需下载，开局前会备齐本局阵容。</p>
-  <p>手机推荐横屏。在「玩家」界面开启触控，左手移动，右手普攻或拖动技能。点按技能自动瞄准，向外拖动改变距离和方向，越过红圈或移入「取消」后松手撤销。青色范围代表可施放，红色表示无法施放。点击技能旁金色「升级」加点。反复点击画质按钮可切换高清、流畅与省电。流畅档根据负载调节分辨率，长时间对战可以用省电档，降低粒子密度并限制到 20 帧。点击左下角帧率可看最近约 1.5 秒内的帧耗时、单位与特效数。P95 表示 95% 的帧用时不超过这个数，慢帧指耗时至少 100 毫秒的帧。堆容量不含浏览器和显存。切到后台会自动暂停对战。</p>
-  <p>按 P 或点金币打开商店。选中成装并点「设为购买目标」，战场左侧会显示差价。点目标可回到配方。青色背包格表示合成时会用到的组件，买完材料会回到目标装备。</p>
+  <p>选人时点「英雄图鉴」可切换造型和武器。团战测试会定期召集双方在中路交战，建议接入 Wi-Fi。切到后台自动暂停，返回后点继续。手机推荐横屏。在「玩家」界面开启触控，左手移动，右手普攻或拖动技能。「补兵」优先攻击低血量小兵，「推塔」只选敌方建筑。点按技能自动瞄准，向外拖动改变距离和方向，越过红圈或移入「取消」后松手撤销。青色范围代表可施放，红色表示无法施放。点击技能旁金色「升级」加点。反复点击画质按钮可切换高清、流畅与省电。流畅档根据负载调节分辨率，长时间对战可以用省电档，降低粒子密度并限制到 20 帧。点击左下角帧率可看最近约 1.5 秒内的帧耗时、单位与特效数。P95 表示 95% 的帧用时不超过这个数，慢帧指耗时至少 100 毫秒的帧。堆容量不含浏览器和显存。切到后台会自动暂停对战。</p>
+  <p>按 P 或点金币打开商店。选中成装并点「设为购买目标」，战场左侧会显示差价。点目标可回到配方。青色背包格表示合成时会用到的组件，买完材料会回到目标装备。金币不够时可点「先买」购买可用配件。</p>
   <dl>
     <dt>移动或攻击 / 停止</dt><dd>鼠标右键 / S</dd>
     <dt>释放技能 / 升级</dt><dd>Q W E / Ctrl + 技能键</dd>

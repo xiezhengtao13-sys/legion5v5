@@ -16,7 +16,11 @@ res.mkdir(exist_ok=True)
 copyfile(sys.argv[2],res/'LegionUI.ttf')
 editor=web/'Assets/Editor'
 editor.mkdir(exist_ok=True)
+copyfile(source.parent/'WebClips.cs',editor/'WebClips.cs')
 copyfile(source.parent/'LegionWeb.cs',editor/'LegionWeb.cs')
+# Some independent bundles reference Avatar even though the first hero only
+# needs legacy animation. The linker sees just the initial scene.
+(res.parent/'link.xml').write_text('<linker><assembly fullname="UnityEngine.AnimationModule"><type fullname="UnityEngine.Avatar" preserve="all"/></assembly></linker>\n',encoding='utf8')
 plugins=web/'Assets/Plugins/WebGL'
 plugins.mkdir(exist_ok=True,parents=True)
 copyfile(source.parent/'Legion.jslib',plugins/'Legion.jslib')

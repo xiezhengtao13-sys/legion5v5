@@ -55,10 +55,31 @@ public static class WebClips {
         EditorUtility.SetDirty(clip);
         return true;
     }
-    public static void Optimize() {
+    public static void Optimize() => OptimizeFolder("Assets/Game");
+    // Run on newly imported skins only, once in a disposable WebGL copy.
+    public static void OptimizeSkins() {
+        if(!File.Exists("web-copy.flag"))throw new Exception("Web copy required");
+        const string root="Assets/Game/SkinLibrary";
+        int removed=0;
+        foreach(var path in Directory.GetFiles(root+"/Prefabs","unit_*.prefab")){
+            var model=AssetDatabase.LoadAssetAtPath<GameObject>(path.Replace('\\','/'));
+            if(!model || !model.GetComponent<Animation>())throw new Exception(path);
+            foreach(var animator in model.GetComponentsInChildren<Animator>(true)){
+                if(animator.enabled || (!animator.runtimeAnimatorController && !animator.avatar))continue;
+                animator.runtimeAnimatorController=null;
+                animator.avatar=null;
+                EditorUtility.SetDirty(animator);
+                removed++;
+            }
+        }
+        AssetDatabase.SaveAssets();
+        Debug.Log("Inactive rig links cleared "+removed);
+        OptimizeFolder(root);
+    }
+    static void OptimizeFolder(string root) {
         if(!File.Exists("web-copy.flag")) throw new Exception("Only run in a WebGL project copy");
         int changed=0, count=0;
-        foreach(var file in Directory.GetFiles("Assets/Game","*.anim",SearchOption.AllDirectories)) {
+        foreach(var file in Directory.GetFiles(root,"*.anim",SearchOption.AllDirectories)) {
             var clip=AssetDatabase.LoadAssetAtPath<AnimationClip>(file.Replace('\\','/'));
             if(clip && clip.legacy && Trim(clip))changed++;
             if(++count%200==0){AssetDatabase.SaveAssets();Debug.Log("WebClips "+count+" trimmed "+changed+" keys "+before+" -> "+after);EditorUtility.UnloadUnusedAssetsImmediate();}

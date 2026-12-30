@@ -60,11 +60,23 @@ async function run(saver=false){
   let clock=0;
   context.performance={now:()=>clock+=1501};
   const frames=(n,fps)=>{while(n--)context.sampleQuality({playing:true,fps,slow:40},192*1048576)};
+  let offset=1;
+  const timing=target=>{
+    for(const hz of [60,90,120,144]){
+      const actual=Array.from({length:hz*10},(_,i)=>!context.window.skipLegionFrame(offset+i*1000/hz)).filter(Boolean).length;
+      assert(Math.abs(actual-target*10)<=1,"Pacing at "+hz+" Hz: "+actual+" vs "+target*10);
+      offset+=15000; // no backlog after tab suspension
+    }
+  };
+  timing(30);
+  context.sampleQuality({playing:false,paused:true},192*1048576);timing(10);
+  context.sampleQuality({playing:false,menu:true},192*1048576);timing(15);
   frames(2,21);assert.equal(width(),768);
   frames(7,30);assert.equal(width(),768);
   frames(1,30);assert.equal(width(),960);
   frames(2,15);frames(2,15);assert.equal(sent.at(-1),"quality,1");
   frames(1,15);assert.equal(sent.at(-1),"quality,2");
+  timing(20);
   const stalled={playing:true,fps:0,slow:2200};
   context.sampleQuality(stalled,192*1048576);
   assert.equal(stalled.fps,0);assert.match(elements.meter.textContent,/^<1 FPS/);
@@ -73,9 +85,9 @@ async function run(saver=false){
   frames(8,30);assert.equal(width(),960);
   const spikes={playing:true,fps:26,p95:102,slow:149,stalls:3,units:100,fx:12,shots:3,managed:18};
   for(let i=0;i<5;i++)context.sampleQuality(spikes,230*1048576);
-  assert.equal(width(),768);assert.equal(sent.at(-1),"quality,2");
+  assert.equal(width(),640);assert.equal(sent.at(-1),"quality,2");
   assert.match(elements.stats.textContent,/P95 102 ms/);assert.match(elements.stats.textContent,/特效 12/);
-  frames(12,20);frames(8,30);assert.equal(width(),960);
+  frames(23,20);assert.equal(sent.at(-1),"quality,2");frames(1,20);frames(8,30);assert.equal(width(),960);
   frames(5,12);elements.quality.onclick();frames(20,20);
   assert.equal(sent.at(-1),"quality,2");assert.equal(width(),768);
   return {fetched,sum};

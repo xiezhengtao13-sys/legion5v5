@@ -19,7 +19,7 @@
   }
   function stopAttack(){
     clearInterval(repeat);attackId=null;
-    el("attack").classList.remove("pressed");
+    for(const cmd of ["attack","minion","tower"])el(cmd).classList.remove("pressed");
   }
   function stopAim(abort=true){
     if(spell){
@@ -48,7 +48,7 @@
     const {dx,dy,target,valid,meters,why}=spell;
     const distance=Math.min(100,Math.round(100*Math.hypot(dx,dy)));
     const reach=meters>0?(meters/10).toFixed(1)+" 米":"";
-    const text=target?"锁定 "+target+(reach?" · "+reach:""):
+    const text=target?"锁定 "+target+(spell.hp>=0?" "+spell.hp+"%":"")+(reach?" · "+reach:""):
       !dx&&!dy?"松开自动施放":(reach||"瞄准 "+distance+"%")+" · 松手施放";
     const message=spell.cancel?"松手取消":valid===false?
       (why==="请将鼠标指向敌方英雄、小兵或野怪。"?"拖向范围内的敌人":why||"当前无法施放"):text;
@@ -60,6 +60,7 @@
     const state=JSON.parse(raw);
     if(!window.sceneReady){window.sceneReady=true;queueMicrotask(sync)}
     sampleQuality(state,heap);
+    window.updateLobby?.(state,heap);
     const visible=state.battle&&enabled;
     if(active&&(!visible||!state.alive))reset();
     active=visible&&state.alive;
@@ -76,7 +77,7 @@
       if(points.textContent!==caption)points.textContent=caption;
     }
     if(spell&&!spell.cancel&&state.aiming&&state.slot===spell.slot){
-      spell.target=state.target;spell.valid=state.valid;spell.why=state.why;spell.meters=state.meters;guidance();
+      spell.target=state.target;spell.hp=state.targetHP;spell.valid=state.valid;spell.why=state.why;spell.meters=state.meters;guidance();
     }else if(!spell&&Date.now()>=warnUntil){
       hint.hidden=!state.note;
       if(state.note){
@@ -159,10 +160,10 @@
     stick.classList.add("moving");steer(e,true);
   },steer,e=>{if(walk?.id===e.pointerId)stopWalk()});
   el("halt").onclick=()=>{reset();send("stop")};
-  bind(el("attack"),e=>{
+  for(const cmd of ["attack","minion","tower"])bind(el(cmd),e=>{
     if(attackId!=null||spell)return;
-    attackId=e.pointerId;el("attack").classList.add("pressed");
-    send("attack");repeat=setInterval(()=>{if(active&&!spell)send("attack")},440);
+    attackId=e.pointerId;el(cmd).classList.add("pressed");
+    send(cmd);repeat=setInterval(()=>{if(active&&!spell)send(cmd)},440);
   },()=>{},e=>{if(e.pointerId===attackId)stopAttack()});
   function point(e,final=false){
     if(spell?.id!==e.pointerId)return;
@@ -215,9 +216,20 @@
     stopAim(!cast);
   }));
   pad.addEventListener("contextmenu",e=>e.preventDefault());
-  for(const type of ["blur","orientationchange","resize","pagehide"])window.addEventListener(type,reset);
-  document.addEventListener("visibilitychange",()=>{
-    if(document.hidden){reset();send("background")}
-  });
+  for(const type of ["blur","orientationchange","resize"])window.addEventListener(type,reset);
+  let away=false;
+  function suspend(){
+    if(away)return;
+    away=true;reset();window.recordPause?.();send("background");
+  }
+  function restore(){
+    if(!away||document.hidden)return;
+    away=false;reset();send("foreground");
+  }
+  document.addEventListener("visibilitychange",()=>document.hidden?suspend():restore());
+  document.addEventListener("freeze",suspend);
+  document.addEventListener("resume",restore);
+  window.addEventListener("pagehide",suspend);
+  window.addEventListener("pageshow",restore);
   document.addEventListener("fullscreenchange",reset);
 })();

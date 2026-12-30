@@ -37,14 +37,34 @@ function measureDisplay(){
   probeFrame=requestAnimationFrame(step);
 }
 let small=false,autoSaver=false,slowSamples=0,fastSamples=0,lastSample=0;
+let saverTrips=0;
 function setAutoSaver(active){
+  if(active)saverTrips=Math.min(3,saverTrips+1);
   autoSaver=active;
   slowSamples=fastSamples=0;
   document.body?.classList.toggle("saver",active);
   el("quickQuality").textContent=active?"自动省电":modes[1][0];
-  send(active?"quality,2":"quality,1");
+  resizeGame();send(active?"quality,2":"quality,1");
 }
+// Match elapsed time on 60/90/120/144 Hz screens, with at most one frame of debt.
+let nextFrame=0,previousRate=0,sceneRate=0,pacedFrames=0,paceStart=0,measured=0;
+function skipLegionFrame(now){
+  const rate=sceneRate || (autoSaver||quality===2 ? 20 : quality===1 ? 30 : 0);
+  if(rate!==previousRate){nextFrame=0;previousRate=rate}
+  if(!rate){paceStart=0;measured=0;return false}
+  if(now+.8<nextFrame)return true;
+  if(!paceStart){paceStart=now;pacedFrames=0}
+  if(now-paceStart>=3000){
+    measured=Math.round(1000*pacedFrames/(now-paceStart));paceStart=now;pacedFrames=0;
+  }
+  pacedFrames++;
+  const step=1000/rate;
+  nextFrame=(nextFrame && now-nextFrame<step ? nextFrame : now)+step;
+  return false;
+}
+window.skipLegionFrame=skipLegionFrame;
 function sampleQuality(state,heap){
+  sceneRate=state.paused?10:state.menu?(quality===0?30:15):0;
   const belowOne=state.fps===0 && state.slow>1000;
   if(!state.playing || (!state.fps && !belowOne)){
     if(el("meter").textContent!=="5v5 峡谷")el("meter").textContent="5v5 峡谷";
@@ -57,7 +77,7 @@ function sampleQuality(state,heap){
   el("meter").textContent=rate;
   el("stats").hidden=el("meter").getAttribute("aria-pressed")!=="true";
   if(!el("stats").hidden){
-    const info=rate+" · "+canvas.width+"×"+canvas.height+" · WASM "+Math.round(heap/1048576)+" MiB"+
+    const info=rate+(measured?" · 调度 "+measured+"/"+previousRate:"")+" · "+canvas.width+"×"+canvas.height+" · WASM "+Math.round(heap/1048576)+" MiB"+
       (state.managed>0?" · 托管 "+state.managed+" MiB":"");
     const times=state.p95!=null?"\nP95 "+state.p95+" ms · 最慢 "+state.slow+" ms · 慢帧 "+state.stalls:"";
     const work=state.units!=null?" · 单位 "+state.units+" · 特效 "+state.fx+" · 弹道 "+state.shots:"";
@@ -70,7 +90,7 @@ function sampleQuality(state,heap){
   // and frame rate. A steady 20 FPS is the best the saver can report.
   if(autoSaver){
     fastSamples=state.fps>=19 && state.slow<85 ? fastSamples+1 : 0;
-    if(fastSamples>=12)setAutoSaver(false);
+    if(fastSamples>=12*saverTrips)setAutoSaver(false);
     return;
   }
   // Average FPS can conceal clusters of stalls in a long fight.
@@ -89,7 +109,7 @@ el("meter").onclick=()=>{
   else if(!running)measureDisplay();
 };
 function resizeGame(){
-  const width=small?768:modes[quality][1];
+  const width=small?(autoSaver && handheld ? 640 : 768):modes[quality][1];
   if(canvas.width!==width){canvas.width=width;canvas.height=width*9/16}
 }
 function applyQuality(){
@@ -98,7 +118,7 @@ function applyQuality(){
   el("quickQuality").textContent=modes[quality][0];
   el("quickQuality").title=modes[quality][2];
   document.body?.classList.toggle("saver",quality===2);
-  small=autoSaver=false;slowSamples=fastSamples=0;resizeGame();
+  saverTrips=0;small=autoSaver=false;slowSamples=fastSamples=0;resizeGame();
   send("quality,"+quality);
 }
 applyQuality();
@@ -129,7 +149,7 @@ canvas.addEventListener("keydown",e=>{
   if(["Tab","Space","F9","F10"].includes(e.code)||e.ctrlKey&&["KeyQ","KeyW","KeyE"].includes(e.code))e.preventDefault();
 });
 async function init(){
-  const info=await fetch("build.json?v=6",{cache:"no-cache"});
+  const info=await fetch("build.json?v=71",{cache:"no-cache"});
   if(!info.ok)throw Error("无法获取游戏版本");
   build=await info.json();
   if(build.format!==4)throw Error("版本正在更新");
@@ -257,7 +277,7 @@ async function start(){
         return {parsedBody};
       },
       streamingAssetsUrl:"StreamingAssets",
-      productName:"Legion5v5",companyName:"Legion",productVersion:"0.6.0",
+      productName:"Legion5v5",companyName:"Legion",productVersion:"0.7.0",
       matchWebGLToCanvasSize:false,devicePixelRatio:1,
       showBanner:(text,kind)=>{if(kind==="error")fail(Error("游戏启动异常")); console.warn(text)}
     },p=>{

@@ -16,12 +16,17 @@ for(const name of ["code","data","framework"]){
   const raw=zlib.gunzipSync(Buffer.concat(parts));
   assert.equal(raw.length,meta.size);
   if(name==="code")assert(WebAssembly.validate(raw));
-  if(name==="framework")assert(raw.includes("LegionReceive"));
+  if(name==="framework")assert(raw.includes("LegionReceive")&&raw.includes("skipLegionFrame"));
 }
 assert.equal(total,build.bytes);
 assert.equal(build.format,4);
 const heroes=JSON.parse(read("Heroes/index.json"));
-assert.equal(Object.keys(heroes).length,65);
+assert.equal(Object.keys(heroes).length,146);
+const looks=JSON.parse(read("Heroes/looks.json"));
+assert.equal(looks.length,299);
+assert.equal(new Set(looks.map(x=>x.skin)).size,169);
+assert.equal(new Set(looks.map(x=>x.hero)).size,66);
+looks.forEach((item,i)=>{assert.equal(item.index,i);assert(item.hero==="202"||heroes[item.key])});
 for(const [id,entry] of Object.entries(heroes)){
   assert(entry.name.startsWith("hero"+id+"-"));
   const data=read("Heroes/"+entry.name);
@@ -74,8 +79,8 @@ skill.act("down",22);
 assert(events.includes("aim,0,0,0"));
 skill.act("move",22,330,300);
 assert(events.includes("aim,0,500,0"));
-window.LegionReceive(JSON.stringify({...frame,aiming:true,slot:0,valid:true,target:"敌方英雄",meters:46}));
-assert.match(el("hint").textContent,/敌方英雄 · 4.6 米/);
+window.LegionReceive(JSON.stringify({...frame,aiming:true,slot:0,valid:true,target:"敌方英雄",targetHP:36,meters:46}));
+assert.match(el("hint").textContent,/敌方英雄 36% · 4[.]6 米/);
 window.LegionReceive(JSON.stringify({...frame,aiming:true,slot:0,valid:false,why:"落点不可通行。"}));
 assert.equal(el("hint").textContent,"落点不可通行。");
 skill.act("move",22,353,300);assert(!el("hint").textContent.includes("落点"));
@@ -94,6 +99,9 @@ assert(events.includes("aim,0,1000,0"));
 skill.act("cancel",28);window.innerWidth=undefined;
 skill.act("down",25);skill.act("up",25);assert.equal(events.at(-1),"skill,0,0,0");
 stick.act("up",11);assert.equal(events.at(-1),"walk,0,0,0");
+for(const [cmd,id] of [["minion",13],["tower",14]]){
+  el(cmd).act("down",id);el(cmd).act("up",id);assert.equal(events.at(-1),cmd);
+}
 el("attack").act("down",12);el("attack").act("up",12);assert.equal(events.at(-1),"attack");
 el("skills").firstElementChild.lastElementChild.onclick();assert.equal(events.at(-1),"plus,0");
 stick.act("down",54,400,300);skill.act("down",60);
@@ -120,3 +128,27 @@ document.hidden=true;document.events.visibilitychange();
 assert.deepEqual(events.slice(-4),["cancel","walk,0,0,0","reset","background"]);
 const beforeHidden=casts();skill.act("up",98);assert.equal(casts(),beforeHidden);
 console.log("Passed: visibility pause, target and range, charges, frame warnings, simultaneous move and aim, drag distance, cancel, tap, stop, attack, upgrade and HUD exit");
+
+window.events.pagehide();document.events.freeze();assert.equal(events.at(-1),"background");
+document.hidden=false;window.events.pageshow();document.events.resume();
+assert.deepEqual(events.slice(-2),["reset","foreground"]);
+
+// A background transition can fire several overlapping lifecycle events.
+// Preserve manual pause and only offer a resume action for an interrupted match.
+Object.assign(sandbox,{canvas:{focus(){}},measured:0,previousRate:0});
+vm.runInNewContext(read("gallery.js").toString(),sandbox);
+const update=st=>window.updateLobby(st,230*1048576);
+update({menu:false,playing:true,paused:false});
+window.recordPause();update({menu:false,playing:false,paused:true});
+assert(!el("wake").hidden);
+el("wake").onclick();assert(el("wake").hidden);assert.equal(events.at(-1),"resume");
+update({menu:false,playing:false,paused:true});
+window.recordPause();update({menu:false,playing:false,paused:true});assert(el("wake").hidden);
+update({trialSeconds:900,elapsed:420,hits:3160,fps:0,p95:54,managed:11,paused:true});
+assert.match(el("trialStrip").textContent,/已暂停/);
+update({trialSeconds:900,elapsed:899,hits:7000,fps:19,p95:62,managed:13});
+update({trialSeconds:900,elapsed:900,hits:7010,fps:20,p95:53,managed:11});
+update({paused:true});
+assert.match(el("trialStrip").textContent,/完成 15:00.*7010.*19 FPS.*62 ms.*13 MiB/);
+update({menu:true});assert(el("trialStrip").hidden);
+console.log("Passed: repeated lifecycle events, manual pause, 15-minute results");

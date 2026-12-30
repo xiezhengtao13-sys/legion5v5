@@ -39,7 +39,13 @@ public sealed class EditorBattleCheck : MonoBehaviour {
         Time.captureDeltaTime=1f/30;
         var timer=System.Diagnostics.Stopwatch.StartNew();
         int collections=GC.CollectionCount(0);
-        for(int i=0;i<=10800;i++){
+        bool extended=Environment.GetCommandLineArgs().Contains("-longFight");
+        int limit=extended ? 30*60*30 : 10800;
+        // Only the test fixture protects cores. Siege continues down all three lanes.
+        if(extended)foreach(var u in game.structures.Units)
+            if(u.kind==CombatUnit.Kind.Crystal)u.health=u.maxHealth=100000000;
+        for(int i=0;i<=limit;i++){
+            if(game.structures.MatchEnded)throw new Exception("Premature end at "+i);
             if(i%900==0){
                 Debug.Log($"Soak t={i/30} ms={timer.ElapsedMilliseconds} units={game.World.Count} enemies={game.Enemies.Count} hits={game.HitsDelivered} fx={game.effects.ActiveCount}/{game.effects.Spawned} shots={game.ProjectileCount} gc={GC.CollectionCount(0)-collections} managedKB={GC.GetTotalMemory(false)/1024} objects={FindObjectsOfType<Transform>().Length} end={game.structures.MatchEnded}");
                 collections=GC.CollectionCount(0);timer.Restart();
@@ -64,7 +70,7 @@ public sealed class EditorBattleCheck : MonoBehaviour {
         var game=FindObjectOfType<CombatDemo>();
         var menu=game.selection;
         Require(menu.Select(0) && menu.EnterMap() && game.Heroes.Count==10,"full lineup");
-        if(Environment.GetCommandLineArgs().Contains("-stressFight")){
+        if(Environment.GetCommandLineArgs().Contains("-stressFight") || Environment.GetCommandLineArgs().Contains("-longFight")){
             var load=Stress(game);
             while(load.MoveNext())yield return load.Current;
             menu.OpenMenu();

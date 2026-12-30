@@ -23,6 +23,7 @@ public sealed class DemoEffects : MonoBehaviour
     }
     internal TeamVision sight;
     class Instance { public CombatUnit attached; public bool? hidden; public Renderer[] fogParts; public GameObject root,visual; public float expires; }
+    readonly List<Transform> anchors=new List<Transform>(128);
     readonly List<Instance> instances=new List<Instance>();
     public GameObject Play(Spec spec,Vector3 position,Quaternion rotation,Transform anchor=null,float duration=-1,bool sustain=false)
     {
@@ -49,7 +50,7 @@ public sealed class DemoEffects : MonoBehaviour
             var main=system.main;main.stopAction=ParticleSystemStopAction.None;
 #if UNITY_WEBGL
             if(WebPilot.Economy && main.maxParticles>24) {
-                main.maxParticles=WebPilot.Saver ? Mathf.Clamp(main.maxParticles/2,16,48) : Mathf.Clamp(main.maxParticles*2/3,24,96);
+                main.maxParticles=WebPilot.Saver || instances.Count>=12 ? Mathf.Clamp(main.maxParticles/2,16,48) : Mathf.Clamp(main.maxParticles*2/3,24,96);
                 var emissionBudget=system.emission;
                 emissionBudget.rateOverTimeMultiplier*=WebPilot.Saver ? .48f : .72f;
             }
@@ -70,7 +71,11 @@ public sealed class DemoEffects : MonoBehaviour
     {
         if(spec==null || unit==null || !unit.Alive) return null;
         Transform anchor=unit.visual.transform;
-        if(!string.IsNullOrEmpty(spec.bone)) anchor=unit.visual.GetComponentsInChildren<Transform>(true).FirstOrDefault(t=>t.name==spec.bone) ?? anchor;
+        if(!string.IsNullOrEmpty(spec.bone)){
+            unit.visual.GetComponentsInChildren<Transform>(true,anchors);
+            foreach(var t in anchors)if(t.name==spec.bone){anchor=t;break;}
+            anchors.Clear();
+        }
         return Play(spec,anchor.position,unit.transform.rotation,anchor,duration,sustain);
     }
     public GameObject Projectile(Spec spec,Vector3 position,Quaternion rotation,bool tower)

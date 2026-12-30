@@ -11,6 +11,15 @@ public sealed class MapLoadoutSelection : MonoBehaviour
         public GameObject prefab;
 #if UNITY_WEBGL
         public uint webCrc;
+        public string skinBundle;
+        public string BundleId=>string.IsNullOrEmpty(skinBundle) ? heroId : skinBundle;
+#if UNITY_EDITOR
+        public Loadout WithSkin(string id,GameObject model) {
+            var copy=(Loadout)MemberwiseClone();
+            copy.skinId=id;copy.prefab=model;copy.skinBundle=id;
+            return copy;
+        }
+#endif
 #endif
         public float previewYaw;
         public float health,damage,range,projectileSpeed,respawn;
@@ -68,6 +77,9 @@ public sealed class MapLoadoutSelection : MonoBehaviour
     Loadout[] menuHeroes;
     void Update()
     {
+#if UNITY_WEBGL && !UNITY_EDITOR
+        if(checking)return;
+#endif
         if(MenuOpen && Time.unscaledTime>=nextPreview) {
             previewCamera.Render();
 #if UNITY_WEBGL
@@ -82,12 +94,45 @@ public sealed class MapLoadoutSelection : MonoBehaviour
 
 #if UNITY_WEBGL && !UNITY_EDITOR
     readonly System.Collections.Generic.Dictionary<string,AssetBundle> loaded=new System.Collections.Generic.Dictionary<string,AssetBundle>();
-    bool waiting;
+    bool waiting,checking;
+    public bool Loading=>waiting || checking;
+    public int Reviewed {get;private set;}
+    public int ReviewErrors {get;private set;}
+    public string LoadingText=>checking ? "正在装载 "+Reviewed+" / "+loadouts.Length : waiting ? loading : failure;
+    public void ReviewAll(){
+        if(MenuOpen && !Loading)StartCoroutine(Review());
+    }
+    // Exercise the same network path and model instantiation as a real selection.
+    // Keep one hero group resident and release it before fetching the next one.
+    System.Collections.IEnumerator Review(){
+        int original=SelectedIndex;
+        checking=true;failure="";Reviewed=ReviewErrors=0;
+        for(int i=0;i<loadouts.Length;i++){
+            var look=loadouts[i];
+            if(!look.prefab)yield return FetchHero(i);
+            bool valid=look.prefab && look.prefab.GetComponent<Animation>() is Animation anim &&
+                anim.GetClip("stand") && anim.GetClip("run") && anim.GetClip("death") &&
+                anim.GetClip("skill_q") && anim.GetClip("skill_w") && anim.GetClip("skill_e");
+            if(valid && Select(i)){
+                yield return null;
+                valid=PreviewVisual && PreviewVisual.GetComponentsInChildren<SkinnedMeshRenderer>(true)
+                    .Any(x=>x.enabled && x.sharedMesh && x.sharedMesh.vertexCount>0 && x.sharedMaterial);
+                TrimHeroes();
+            }else valid=false;
+            if(!valid){ReviewErrors++;Debug.LogWarning("Model check failed "+look.heroId+"/"+look.skinId+"/"+look.weaponId);}
+            Reviewed++;
+            if(!valid || i%12==0)yield return null;
+        }
+        if(!loadouts[original].prefab)yield return FetchHero(original);
+        Select(loadouts[original].prefab ? original : 0);
+        yield return null;
+        TrimHeroes();failure="";checking=false;
+    }
     string loading="",failure="";
     int done;
     void TrimHeroes() {
-        foreach(string id in loaded.Keys.Where(id=>id!=Selected.heroId).ToArray()) {
-            foreach(var item in loadouts)if(item.heroId==id)item.prefab=null;
+        foreach(string id in loaded.Keys.Where(id=>id!=Selected.BundleId).ToArray()) {
+            foreach(var item in loadouts)if(item.BundleId==id)item.prefab=null;
             loaded[id].Unload(true);
             loaded.Remove(id);
         }
@@ -95,11 +140,12 @@ public sealed class MapLoadoutSelection : MonoBehaviour
     System.Collections.IEnumerator ReleaseAfterRound() {
         // Wait for Destroy(arena) and all actor shutdown callbacks to finish.
         yield return null;
-        if(MenuOpen && !waiting)TrimHeroes();
+        while(waiting && MenuOpen)yield return null;
+        if(MenuOpen && !checking)TrimHeroes();
     }
     System.Collections.IEnumerator FetchHero(int index) {
         var item=loadouts[index];
-        string id=item.heroId;
+        string id=item.BundleId;
         if(!loaded.TryGetValue(id,out var bundle)) {
             var path=new Uri(new Uri(Application.absoluteURL),"Heroes/hero"+id+"-"+item.webCrc+".bin").AbsoluteUri;
             for(int attempt=0;attempt<2 && !bundle;attempt++) {
@@ -136,6 +182,7 @@ public sealed class MapLoadoutSelection : MonoBehaviour
         }
         waiting=false;
         if(failure!=""){
+            // A saved remote skin can fail on first login. Always restore a usable preview.
             if(!PreviewVisual){var reason=failure;Select(0);failure=reason;}
             TrimHeroes();yield break;
         }
@@ -151,7 +198,7 @@ public sealed class MapLoadoutSelection : MonoBehaviour
         if(waiting)return false;
         if(!loadouts[index].prefab){StartCoroutine(LoadHeroes(index));return true;}
         failure="";
-        if(Selected.heroId!=loadouts[index].heroId)StartCoroutine(ReleaseAfterRound());
+        if(!checking && Selected.BundleId!=loadouts[index].BundleId)StartCoroutine(ReleaseAfterRound());
 #endif
         if(loadouts[index].prefab==null)return false;
         SelectedIndex=index; previewYaw=Selected.previewYaw;
@@ -185,7 +232,7 @@ public sealed class MapLoadoutSelection : MonoBehaviour
     public bool EnterMap()
     {
 #if UNITY_WEBGL && !UNITY_EDITOR
-        if(waiting)return false;
+        if(Loading)return false;
         if(combat && combat.Legion!=null && combat.Legion.Roster(Selected.heroId).Any(l=>!l.prefab)){
             StartCoroutine(LoadHeroes(-1));return false;
         }
@@ -280,7 +327,7 @@ public sealed class MapLoadoutSelection : MonoBehaviour
         if(MenuOpen) {
 #if UNITY_WEBGL && !UNITY_EDITOR
             bool interact=GUI.enabled;
-            GUI.enabled=interact && !waiting;
+            GUI.enabled=interact && !Loading;
 #endif
             GUI.Box(new Rect(150,40,980,640),"");
             GUI.Label(new Rect(185,65,860,45),L("选择英雄 · 皮肤 · 武器","Choose hero / skin / weapon"),title);
@@ -324,7 +371,7 @@ public sealed class MapLoadoutSelection : MonoBehaviour
             GUILayout.BeginHorizontal();
             for(int i=0;i<skins.Length;i++) {
                 string id=skins[i];
-                if(GUILayout.Toggle(Selected.skinId==id,(i==0 ? L("默认","Default") : L("皮肤","Skin")+i)+"\n"+id,button,GUILayout.Height(44)) && Selected.skinId!=id) {
+                if(GUILayout.Toggle(Selected.skinId==id,(i==0 ? L("默认","Default") : L("皮肤","Skin")+id.Substring(3).TrimStart('0'))+"\n"+id,button,GUILayout.Height(44)) && Selected.skinId!=id) {
                     int index=Array.FindIndex(loadouts,r=>r.heroId==Selected.heroId && r.skinId==id && r.weaponId==Selected.weaponId);
                     Select(index>=0 ? index : Array.FindIndex(loadouts,r=>r.heroId==Selected.heroId && r.skinId==id));
                 }
@@ -353,13 +400,13 @@ public sealed class MapLoadoutSelection : MonoBehaviour
             if(GUI.Button(new Rect(620,620,470,46),combat && combat.Legion!=null ? (combat.Legion.Enabled ? "开始 5v5 人机对战  ·  "+combat.Legion.Role : "进入自由练习") : L("进入 5v5 地图","Enter 5v5 map"),button)) EnterMap();
 #if UNITY_WEBGL && !UNITY_EDITOR
             GUI.enabled=interact;
-            if(waiting || failure!="") {
+            if(Loading || failure!="") {
                 var color=GUI.color;
                 GUI.color=new Color(.04f,.10f,.15f,.97f);
                 var notice=new Rect(335,306,610,82);
                 GUI.DrawTexture(notice,Texture2D.whiteTexture);
                 GUI.color=color;
-                GUI.Label(notice,waiting ? loading : failure,new GUIStyle(title){alignment=TextAnchor.MiddleCenter});
+                GUI.Label(notice,LoadingText,new GUIStyle(title){alignment=TextAnchor.MiddleCenter});
             }
 #endif
         } else if(combat==null || !combat.Paused && combat.Map==null) {

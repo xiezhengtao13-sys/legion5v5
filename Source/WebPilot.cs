@@ -23,6 +23,49 @@ public sealed class WebPilot : MonoBehaviour {
     int samples,stalls;
     readonly int[] frameTimes=new int[1001];
     bool aiming;
+    bool pendingTrial,trial;
+    float regroupAt,trialStart;
+    int trialLength;
+    float ignoreUntil;
+    void Suspend(){
+        StopStick();Cancel();locked=null;
+        if(game && game.RoundActive && !game.selection.MenuOpen){
+            game.skills?.CancelAim();
+            game.Sight?.CancelEye();
+            if(!game.Paused)game.Pause(true);
+        }
+        DiscardTimings();
+    }
+    void DiscardTimings(){
+        ignoreUntil=Time.unscaledTime+.45f;
+        Array.Clear(frameTimes,0,frameTimes.Length);samples=stalls=0;slowest=0;
+        frame.fps=frame.slow=0;statAt=Time.unscaledTime;
+    }
+    void OnApplicationPause(bool paused){if(paused)Suspend();else DiscardTimings();}
+    // Optional stress scenario only. Normal battles never enter this path.
+    void TickTrial(){
+        if(game.selection.MenuOpen){
+            trial=false;
+#if UNITY_WEBGL && !UNITY_EDITOR
+            if(!game.selection.Loading)pendingTrial=false;
+#endif
+            return;
+        }
+        if(!game.RoundActive || game.Paused)return;
+        if(pendingTrial){
+            pendingTrial=false;
+            if(game.Heroes.Count!=10)return;
+            trial=true;trialStart=regroupAt=Time.time;
+            foreach(var u in game.structures.Units)if(u.kind==Kind.Crystal)u.health=u.maxHealth=100000000;
+        }
+        if(trial && game.structures.StartedAt>trialStart+.1f)trial=false;
+        if(!trial || Time.time<regroupAt)return;
+        regroupAt=Time.time+12;
+        int i=0;
+        foreach(var hero in game.Heroes)
+            if(hero.Unit.Alive && hero.Agent && hero.Agent.isOnNavMesh)
+                hero.Agent.Warp(new Vector3(hero.Unit.team==0?-2.5f:2.5f,0,(i++%5)-2));
+    }
     void Cancel() {
         if(slotHeld<0)return;
         slotHeld=-1;aiming=false;locked=null;
@@ -35,7 +78,10 @@ public sealed class WebPilot : MonoBehaviour {
     [Serializable] sealed class Frame {
         public bool battle,menu,alive,aiming,valid,playing;
         public int fps,slow,p95,stalls,units,fx,shots,managed,castCount,slot,points,meters;
-        public string why;
+        public string why,loading;
+        public bool paused,checking,legion;
+        public int selected,reviewed,failed,elapsed,trialSeconds,hits,frames;
+        public int targetHP;
         public int[] charges=new int[3];
         public string[] blocked=new string[3];
         public string target;
@@ -89,6 +135,7 @@ public sealed class WebPilot : MonoBehaviour {
     void Update(){
         if(!game)return;
         SetRate();
+        if(trial || pendingTrial)TickTrial();
         Touch=requested && game.Compact;
         if(!Touch || !Ready || !game.Player.Alive){if(moving || stick!=Vector2.zero)StopStick();Cancel();return;}
         if(slotHeld>=0 && Time.unscaledTime>=retargetAt) {
@@ -118,11 +165,12 @@ public sealed class WebPilot : MonoBehaviour {
         var rig=game.selection.rig;
         return Quaternion.Euler(0,rig.yaw,0)*new Vector3(d.x,0,d.y/Mathf.Max(.5f,Mathf.Sin(rig.pitch*Mathf.Deg2Rad))).normalized;
     }
-    CombatUnit Pick(float range,Vector3 dir,bool basic,bool heroesOnly,float reach=0){
+    CombatUnit Pick(float range,Vector3 dir,bool basic,bool heroesOnly,float reach=0,Kind? only=null){
         var src=game.Player;var origin=src.transform.position;
         CombatUnit best=null;float score=float.MaxValue;
         foreach(var u in game.World.Units) {
             if(!u.Alive || u.team==src.team || heroesOnly && u.kind!=Kind.Hero)continue;
+            if(only.HasValue && u.kind!=only.Value && !(only==Kind.Tower && (u.kind==Kind.Barracks || u.kind==Kind.Crystal)))continue;
             if(!basic && u.kind!=Kind.Hero && u.kind!=Kind.Monster && u.kind!=Kind.Minion)continue;
             var delta=u.transform.position-origin;delta.y=0;
             float distance=delta.magnitude;
@@ -134,6 +182,7 @@ public sealed class WebPilot : MonoBehaviour {
             // Manual placement prioritizes proximity to the reticle, including
             // a minion or monster deliberately selected next to a hero.
             if(dir!=Vector3.zero && u.kind!=Kind.Hero)cost-=2.65f;
+            if(only==Kind.Minion)cost=8*u.health/Mathf.Max(1,u.maxHealth)+distance*.1f;
             if(held)cost-=.45f;
             if(basic && !game.InRange(src,u))cost+=10;
             if(cost<score){best=u;score=cost;}
@@ -152,6 +201,10 @@ public sealed class WebPilot : MonoBehaviour {
         // closer since the last preview. A deliberate flick still retargets.
         bool confirmed=!showing && targeted && slotHeld==slot && aiming && preview &&
             preview.PreviewValid && preview.Resolved && (aim-this.aim).sqrMagnitude<.0064f;
+        if(!showing && targeted && aiming && slotHeld==slot && (aim-this.aim).sqrMagnitude<.0064f &&
+            (!confirmed || !preview.Resolved.Alive || !game.Seen(game.Player.team,preview.Resolved))){
+            Cancel();Hint("目标丢失，请重新瞄准");return;
+        }
         var target=confirmed ? preview.Resolved : manual && !targeted ? null :
             Pick(Mathf.Min(20,s.range),dir,false,s.mode=="wind",distance);
         if(!manual)dir=target ? (target.transform.position-game.Player.transform.position).normalized :
@@ -159,6 +212,7 @@ public sealed class WebPilot : MonoBehaviour {
         var point=(!manual || targeted) && target ? target.transform.position : game.Player.transform.position+dir*distance;
         if(showing){
             locked=target;
+            frame.targetHP=target ? Mathf.CeilToInt(100*target.health/Mathf.Max(1,target.maxHealth)) : -1;
             frame.target=target ? target.label : "";
             aiming=true;
             if(preview)preview.TouchPoint(slot,point,target);
@@ -172,19 +226,29 @@ public sealed class WebPilot : MonoBehaviour {
         var fields=message.Split(',');
         if(fields[0]=="touch"){requested=fields.Length>1 && fields[1]=="1";StopStick();reportAt=0;return;}
         if(fields[0]=="quality"){Quality(fields.Length>1 && int.TryParse(fields[1],out int mode) ? mode : 0);return;}
-        if(fields[0]=="background"){
-            StopStick();Cancel();
-            if(game && game.RoundActive && !game.selection.MenuOpen && !game.Paused)game.Pause(true);
-            return;
+        if(fields[0]=="background"){Suspend();return;}
+        if(fields[0]=="foreground"){DiscardTimings();reportAt=0;return;}
+        if(fields[0]=="resume"){if(game && game.Paused)game.Pause(false);DiscardTimings();reportAt=0;return;}
+#if UNITY_WEBGL && !UNITY_EDITOR
+        if(game && game.selection && game.selection.MenuOpen && !game.selection.Loading){
+            if(fields[0]=="look" && fields.Length==2 && int.TryParse(fields[1],out int index)){
+                game.selection.Select(index);reportAt=0;return;
+            }
+            if(fields[0]=="review"){game.selection.ReviewAll();reportAt=0;return;}
+            if(fields[0]=="trial" && game.Legion.Enabled){
+                trialLength=fields.Length==2 && fields[1]=="30" ? 1800 : 900;
+                pendingTrial=true;game.selection.EnterMap();reportAt=0;return;
+            }
         }
+#endif
         if(fields[0]=="reset"){StopStick();Cancel();return;}
         if(fields[0]=="cancel"){Cancel();reportAt=0;return;}
         if(!Ready || !Touch || !game.Player.Alive)return;
         int slot;
         switch(fields[0]){
             case "stop": StopStick(); game.CancelAttack(); break;
-            case "attack":
-                var target=Pick(Mathf.Max(9,game.Player.range+2),Vector3.zero,true,false);
+            case "minion":case "tower":case "attack":
+                var target=Pick(Mathf.Max(9,game.Player.range+2),Vector3.zero,true,false,0,fields[0]=="minion" ? Kind.Minion : fields[0]=="tower" ? Kind.Tower : (Kind?)null);
                 if(!target){Hint("附近没有可攻击的目标");break;}
                 if(game.Attack(target)){moving=false;stepAt=Time.unscaledTime+.35f;}
                 break;
@@ -214,7 +278,7 @@ public sealed class WebPilot : MonoBehaviour {
         if(!game)return;
         bool playing=Ready;
         float now=Time.unscaledTime;
-        if(!playing){
+        if(!playing || now<ignoreUntil){
             if(samples!=0)Array.Clear(frameTimes,0,frameTimes.Length);
             samples=stalls=0;slowest=0;statAt=now;frame.fps=frame.slow=0;
         }
@@ -226,7 +290,7 @@ public sealed class WebPilot : MonoBehaviour {
                 int rank=Mathf.CeilToInt(samples*.95f);
                 for(int i=0;i<frameTimes.Length;i++)if((rank-=frameTimes[i])<=0){frame.p95=i;break;}
                 Array.Clear(frameTimes,0,frameTimes.Length);
-                frame.stalls=stalls;stalls=0;
+                frame.frames=samples;frame.stalls=stalls;stalls=0;
                 frame.units=game.World.Count;frame.shots=game.ProjectileCount;
                 frame.fx=game.effects ? game.effects.ActiveCount : 0;
                 frame.managed=(int)(GC.GetTotalMemory(false)/1048576);
@@ -236,15 +300,32 @@ public sealed class WebPilot : MonoBehaviour {
         }
         bool battle=playing && Touch;
         bool menu=game.selection.MenuOpen;
-        if(frame.battle==battle && frame.playing==playing && frame.menu==menu && now<reportAt)return;
-        reportAt=now+(battle ? (aiming ? .075f : .145f) : .75f);
-        if(!playing && !frame.playing && frame.menu==menu)return;
+        bool changed=frame.menu!=menu || frame.paused!=game.Paused || frame.playing!=playing || frame.battle!=battle;
+        if(!changed && now<reportAt)return;
+        reportAt=now+(battle ? (aiming ? .075f : .145f) : menu ? .2f : .55f);
+#if UNITY_WEBGL && !UNITY_EDITOR
+        if(menu){
+            var m=game.selection;
+            string status=m.LoadingText;
+            changed|=frame.legion!=(game.Legion!=null && game.Legion.Enabled) || frame.selected!=m.SelectedIndex || frame.loading!=status || frame.checking!=m.Loading;
+            frame.legion=game.Legion!=null && game.Legion.Enabled;frame.selected=m.SelectedIndex;frame.loading=status;frame.checking=m.Loading;
+            frame.reviewed=m.Reviewed;frame.failed=m.ReviewErrors;
+        }
+#endif
+        if(!changed && !playing)return;
+        frame.paused=game.Paused;
+        frame.trialSeconds=trial && !menu ? trialLength : 0;
+        frame.elapsed=trial ? (int)(Time.time-trialStart) : 0;frame.hits=game.HitsDelivered;
+        if(trial && frame.elapsed>=trialLength && !game.Paused){trial=false;game.Pause(true);}
         frame.playing=playing;frame.menu=menu;frame.battle=battle;frame.alive=battle && game.Player.Alive;
         frame.slot=slotHeld;frame.aiming=aiming;frame.valid=aiming && preview && preview.PreviewValid;
         frame.why=aiming && preview && !frame.valid ? preview.Reason : "";
         frame.meters=aiming && preview ? Mathf.RoundToInt(preview.Distance*10) : 0;
-        if(!aiming)frame.target="";
-        else if(preview && preview.Resolved && frame.valid)frame.target=preview.Resolved.label;
+        if(!aiming){frame.target="";frame.targetHP=-1;}
+        else if(preview && preview.Resolved && frame.valid){
+            frame.target=preview.Resolved.label;
+            frame.targetHP=Mathf.CeilToInt(100*preview.Resolved.health/Mathf.Max(1,preview.Resolved.maxHealth));
+        }
         if(battle){
             var p=game.Player.actor.Progression;frame.points=p.SkillPoints;
             for(int i=0;i<3;i++){

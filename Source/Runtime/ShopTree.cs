@@ -19,7 +19,20 @@ public sealed partial class BattleProgression {
         Card(rect,space && due<=p.Gold ? ready : coin);
         DrawIcon(new Rect(21,216,44,44),planned);
         Label(new Rect(74,212,229,52),planned.name+"  ·  "+due+" 金\n"+action,17,coin,true);
+        Paint(new Rect(74,262,230*Mathf.Clamp01((planned.cost-due+p.Gold)/(float)Mathf.Max(1,planned.cost)),3),ready);
         if(GUI.Button(rect,GUIContent.none,GUIStyle.none))SetShop(true);
+    }
+    // Reserve owned parts once in the same traversal order used by Price.
+    Item NextPart(HeroProgression p,Item goal,ref int taken){
+        foreach(var id in goal.ingredients){
+            if(p.TakePart(id,ref taken))continue;
+            var part=Data.FindItem(id);
+            int price=p.Price(part,out int slots);
+            if((slots&taken)==0 && price<=p.Gold && (slots!=0 || p.Inventory.Count<6))return part;
+            var child=NextPart(p,part,ref taken);
+            if(child!=null)return child;
+        }
+        return null;
     }
     Item[] catalog,parents;
     int page,parentPage,sellSlot=-1,filter=-1;
@@ -148,6 +161,13 @@ public sealed partial class BattleProgression {
             shopNotice=p.Message;sellSlot=-1;
         }
         Label(new Rect(951,491,304,48),can ? "消耗 "+used.Length+" 件组件" : reason,17,can ? ready : coin);
+        if(sellSlot<0 && !can && InShop(combat.Player) && combat.Player.Alive){
+            int reserved=0;
+            var part=NextPart(p,selected,ref reserved);
+            if(part!=null && Action(new Rect(951,541,304,45),"先买 "+part.name+" · "+p.Price(part,out _)+" 金",ready,true)){
+                p.Buy(part.id);shopNotice=p.Message;
+            }
+        }
         if(sellSlot>=0 && sellSlot<p.Inventory.Count && Action(new Rect(951,541,304,45),"出售所选  +"+selected.sell+" 金",coin)){
             p.Sell(sellSlot);shopNotice=p.Message;sellSlot=-1;
         }
