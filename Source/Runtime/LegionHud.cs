@@ -92,7 +92,7 @@ public sealed partial class LegionMatch {
         TravelControls(a);
         game.progression.PlanHud(p);
         if(Enabled && Press(new Rect(1010,14,119,41),"战况  F9",soft))Toggle();
-        if(Press(new Rect(1139,14,127,41),"暂停  Esc",soft))game.Pause(true);
+        if(Press(new Rect(1139,14,127,41),"暂停  Esc",soft))game.Pause(true,"button");
 #if UNITY_WEBGL
         if(WebPilot.Touch){
             Box(new Rect(340,597,570,114),line);

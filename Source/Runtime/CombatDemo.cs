@@ -65,13 +65,15 @@ public sealed class CombatDemo : MonoBehaviour
     public BattleMap Map { get; private set; }
     public bool Paused { get; private set; }
     float savedTimeScale;
-    public void Pause(bool value) {
+    public string PauseReason {get;private set;}="";
+    public void Pause(bool value,string reason="manual") {
         if(value==Paused || value && (!RoundActive || selection.MenuOpen || structures!=null && structures.MatchEnded)) return;
         if(value) { savedTimeScale=Time.timeScale;Time.timeScale=0;if(skills!=null) skills.CancelAim(); }
         else Time.timeScale=savedTimeScale;
+        PauseReason=value ? reason : "";
         Paused=value;
     }
-    class Projectile { public CombatUnit source,target; public Vector3 position; public float damage,expires,speed,updatedAt; public bool followup,skillRound,rollAtImpact,critical; public DemoEffects.Spec impact; public int round,cast; public LineRenderer line; public GameObject effect; }
+    class Projectile { public bool recycled; public CombatUnit source,target; public Vector3 position; public float damage,expires,speed,updatedAt; public bool followup,skillRound,rollAtImpact,critical; public DemoEffects.Spec impact; public int round,cast; public LineRenderer line; public GameObject effect; }
     class Number { public string caption; public Vector3 position; public float amount,expires; public CombatUnit target;public int cue,frame,hits; }
     internal bool HasGearCue(CombatUnit target,int id) {
         foreach(var n in numbers) if(n.target==target && n.cue==id && n.expires>Time.time) return true;
@@ -271,7 +273,7 @@ public sealed class CombatDemo : MonoBehaviour
             if(Player.actor.TravelAim>0)Player.actor.CancelTravel();
             else if(Sight!=null && Sight.armed)Sight.CancelEye();
             else if(progression!=null && progression.ShopOpen) progression.SetShop(false);
-            else Pause(!Paused);
+            else Pause(!Paused,"escape");
             return;
         }
         if(Paused) return;
@@ -417,6 +419,7 @@ public sealed class CombatDemo : MonoBehaviour
     }
     readonly Stack<LineRenderer> spareLines=new Stack<LineRenderer>();
     void Recycle(Projectile shot) {
+        shot.recycled=true;
         var line=shot.line;shot.line=null;
         if(!line)return;
         if(spareLines.Count>=32)Retire(line.gameObject);
@@ -432,7 +435,7 @@ public sealed class CombatDemo : MonoBehaviour
         activeShots.Clear();
         activeShots.AddRange(projectiles);
         foreach(var shot in activeShots) {
-            if(!projectiles.Contains(shot)) continue;
+            if(shot.recycled)continue; // earlier impacts may clear other shots
             bool remove=shot.round!=round || shot.source==null || !World.Contains(shot.source) || shot.target==null || !shot.target.Alive || Time.time>=shot.expires;
             if(!remove) {
                 Vector3 target=shot.target.transform.position+Vector3.up*shot.target.aimHeight, previous=shot.position;
@@ -466,7 +469,7 @@ public sealed class CombatDemo : MonoBehaviour
                     remove=true;
                 }
             }
-            if(remove) { Recycle(shot);Retire(shot.effect);projectiles.Remove(shot); }
+            if(remove && !shot.recycled) { Recycle(shot);Retire(shot.effect);projectiles.Remove(shot); }
         }
     }
     public void UnitDied(CombatUnit unit,CombatUnit source=null) {

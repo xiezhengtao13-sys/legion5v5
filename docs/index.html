@@ -6,12 +6,13 @@
 <meta name="theme-color" content="#081318">
 <title>Legion 5v5 · 自由之战人机试玩</title>
 <link rel="icon" href="crest.svg">
-<link rel="stylesheet" href="screen.css?v=72">
-<link rel="stylesheet" href="touch.css?v=72">
-<script defer src="play.js?v=72"></script>
-<script defer src="touch.js?v=72"></script>
-<link rel="stylesheet" href="gallery.css?v=72">
-<script defer src="gallery.js?v=72"></script>
+<link rel="stylesheet" href="screen.css?v=8">
+<link rel="stylesheet" href="touch.css?v=8">
+<script defer src="play.js?v=8"></script>
+<script defer src="touch.js?v=8"></script>
+<link rel="stylesheet" href="gallery.css?v=8">
+<script defer src="gallery.js?v=8"></script>
+<script defer src="report.js?v=8"></script>
 </head>
 <body>
 <header>
@@ -36,6 +37,14 @@
   </div>
   <button id="rosterOpen" hidden>英雄图鉴</button>
   <output id="trialStrip" hidden></output>
+  <button id="reportOpen" hidden>团战报告</button>
+  <dialog id="reportDialog" aria-label="团战报告">
+    <div class="headRow"><strong>团战报告</strong><button id="reportClose">关闭</button></div>
+    <p id="reportSummary"></p>
+    <p id="reportEvents"></p>
+    <div id="reportScroll"><table><thead><tr><th>分钟</th><th>最低帧率</th><th>最高 P95</th><th>最慢帧</th><th>慢帧数</th><th>堆容量</th><th>托管峰值</th><th>命中</th></tr></thead><tbody id="reportBody"></tbody></table></div>
+    <div class="headRow"><small>慢帧 ≥100 ms · 每约 1.5 秒采样 · 仅保留本局数据</small><button id="reportCSV">导出 CSV</button></div>
+  </dialog>
   <button id="wake" hidden>已暂停 · 点此继续</button>
   <dialog id="roster" aria-label="英雄图鉴">
     <div class="headRow"><strong id="collection">英雄图鉴</strong><input id="heroSearch" type="search" placeholder="英雄名 / 造型编号" aria-label="搜索英雄或造型" autocomplete="off"><button autofocus id="rosterClose" aria-label="关闭图鉴">×</button></div>
@@ -71,7 +80,7 @@
   <form method="dialog"><button aria-label="关闭">×</button></form>
   <h3>操作指南</h3>
   <p>选择英雄与分路，点击「开始 5v5 人机对战」。英雄模型按需下载，开局前会备齐本局阵容。</p>
-  <p>选人时点「英雄图鉴」可切换造型和武器。团战测试会定期召集双方在中路交战，建议接入 Wi-Fi。切到后台自动暂停，返回后点继续。手机推荐横屏。在「玩家」界面开启触控，左手移动，右手普攻或拖动技能。「补兵」优先攻击低血量小兵，「推塔」只选敌方建筑。点按技能自动瞄准，向外拖动改变距离和方向，越过红圈或移入「取消」后松手撤销。青色范围代表可施放，红色表示无法施放。点击技能旁金色「升级」加点。反复点击画质按钮可切换高清、流畅与省电。流畅档根据负载调节分辨率，长时间对战可以用省电档，降低粒子密度并限制到 20 帧。点击左下角帧率可看最近约 1.5 秒内的帧耗时、单位与特效数。P95 表示 95% 的帧用时不超过这个数，慢帧指耗时至少 100 毫秒的帧。堆容量不含浏览器和显存。切到后台会自动暂停对战。</p>
+  <p>选人时点「英雄图鉴」可切换造型和武器。团战测试会定期召集双方在中路交战，建议接入 Wi-Fi。切到后台自动暂停，返回后点继续。团战测试结束后可点「团战报告」查看逐分钟统计及暂停原因，或导出采样数据。手机推荐横屏。在「玩家」界面开启触控，左手移动，右手普攻或拖动技能。「补兵」优先攻击低血量小兵，「推塔」只选敌方建筑。点按技能自动瞄准，向外拖动改变距离和方向，越过红圈或移入「取消」后松手撤销。青色范围代表可施放，红色表示无法施放。点击技能旁金色「升级」加点。反复点击画质按钮可切换高清、流畅与省电。流畅档根据负载调节分辨率，长时间对战可以用省电档，降低粒子密度并限制到 20 帧。点击左下角帧率可看最近约 1.5 秒内的帧耗时、单位与特效数。P95 表示 95% 的帧用时不超过这个数，慢帧指耗时至少 100 毫秒的帧。堆容量不含浏览器和显存。切到后台会自动暂停对战。</p>
   <p>按 P 或点金币打开商店。选中成装并点「设为购买目标」，战场左侧会显示差价。点目标可回到配方。青色背包格表示合成时会用到的组件，买完材料会回到目标装备。金币不够时可点「先买」购买可用配件。</p>
   <dl>
     <dt>移动或攻击 / 停止</dt><dd>鼠标右键 / S</dd>

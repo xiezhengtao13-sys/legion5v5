@@ -1,0 +1,77 @@
+"use strict";
+// Only the optional stress test is sampled. Keep compact rows in this page,
+// never upload them. A minute is grouped by the end of its sampling window.
+(()=>{
+  const dialog=el("reportDialog"),open=el("reportOpen");
+  const causes={hidden:"切到后台",freeze:"页面冻结",pagehide:"离开页面",button:"暂停按钮",escape:"Esc",manual:"手动暂停",complete:"到达测试时长"};
+  let run=null;
+  window.clearReport=()=>{
+    run=null;open.hidden=true;
+    if(dialog.open)dialog.close();
+    el("reportBody").replaceChildren();
+  };
+  function begin(limit){
+    window.clearReport();
+    run={limit,start:performance.now(),elapsed:0,last:-1,pauses:0,events:[],rows:[],minutes:[],maxHeap:0,maxManaged:0,hits:0};
+  }
+  const seconds=n=>Math.floor(n/60)+":"+String(n%60).padStart(2,"0");
+  function event(kind){
+    if(run&&run.events.length<100)run.events.push(seconds(run.elapsed)+" "+kind);
+  }
+  window.recordMatch=(s,heap)=>{
+    if(!s.trialSeconds){
+      if(run&&s.menu)window.clearReport();
+      else if(run&&run.finished&&!s.paused)open.hidden=true;
+      return;
+    }
+    if(!run||run.finished||s.elapsed<run.elapsed)begin(s.trialSeconds);
+    run.elapsed=s.elapsed;run.hits=s.hits;
+    if(s.paused!==run.paused){
+      if(s.paused){
+        run.pauses++;event(causes[s.pauseReason]||"未知暂停");
+      }else if(run.paused)event("恢复");
+      run.paused=s.paused;
+    }
+    const now=performance.now();
+    if(s.playing&&s.sample!==run.last&&s.frames>0&&!document.hidden){
+      run.last=s.sample;
+      const wasm=Math.round(heap/1048576),m=Math.min(run.limit/60-1,Math.floor(s.elapsed/60));
+      const row=run.minutes[m]??={minute:m+1,min:Infinity,p95:0,worst:0,stalls:0,heap:0,managed:0,hits:0};
+      row.min=Math.min(row.min,s.fps);row.p95=Math.max(row.p95,s.p95);
+      row.worst=Math.max(row.worst,s.slow);row.stalls+=s.stalls;
+      row.heap=Math.max(row.heap,wasm);row.managed=Math.max(row.managed,s.managed);row.hits=s.hits;
+      run.maxHeap=Math.max(run.maxHeap,wasm);run.maxManaged=Math.max(run.maxManaged,s.managed);
+      if(run.rows.length<1500)run.rows.push([s.elapsed,Math.round(now-run.start),s.hits,s.fps,s.frames,
+        s.p95,s.slow,s.stalls,s.managed,wasm,s.collections,s.units,s.fx,s.shots,canvas.width,canvas.height,previousRate]);
+    }
+    if(s.elapsed>=run.limit){
+      run.finished=true;run.duration=Math.round((now-run.start)/1000);
+      const end=run.minutes[run.limit/60-1];if(end)end.hits=s.hits;
+      open.hidden=false;
+    }
+  };
+  open.onclick=()=>{
+    if(!run)return;
+    const body=el("reportBody");body.replaceChildren();
+    for(const item of run.minutes){
+      if(!item)continue;
+      const tr=document.createElement("tr");
+      for(const value of [item.minute,item.min||"<1",item.p95,item.worst,item.stalls,item.heap,item.managed,item.hits]){
+        const cell=document.createElement("td");cell.textContent=value;tr.append(cell);
+      }
+      body.append(tr);
+    }
+    el("reportSummary").textContent="对局 "+seconds(run.elapsed)+" · 实际 "+seconds(run.duration)+" · 命中 "+run.hits+
+      " · 暂停 "+run.pauses+" 次 · "+run.rows.length+" 个采样窗口 · 堆峰值 "+run.maxHeap+" MiB · 托管峰值 "+run.maxManaged+" MiB";
+    el("reportEvents").textContent=(run.events.join("  /  ")||"无中途暂停")+"。第 10 行为对局第 9–10 分钟，时间单位 ms，内存单位 MiB。";
+    dialog.showModal();
+  };
+  el("reportClose").onclick=()=>dialog.close();
+  el("reportCSV").onclick=()=>{
+    if(!run)return;
+    const header="match_s,wall_ms,hits,fps,frames,p95_ms,slowest_ms,frames_ge100ms,managed_MiB,wasm_MiB,gc,units,fx,shots,width,height,cap_fps";
+    const url=URL.createObjectURL(new Blob([[header,...run.rows.map(row=>row.join(","))].join("\r\n")],{type:"text/csv"}));
+    const link=document.createElement("a");link.href=url;link.download="Legion-"+run.limit/60+"min.csv";link.click();
+    setTimeout(()=>URL.revokeObjectURL(url),30000);
+  };
+})();

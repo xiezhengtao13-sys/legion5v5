@@ -59,6 +59,7 @@
   window.LegionReceive=(raw,heap)=>{
     const state=JSON.parse(raw);
     if(!window.sceneReady){window.sceneReady=true;queueMicrotask(sync)}
+    window.recordMatch?.(state,heap);
     sampleQuality(state,heap);
     window.updateLobby?.(state,heap);
     const visible=state.battle&&enabled;
@@ -218,13 +219,15 @@
   pad.addEventListener("contextmenu",e=>e.preventDefault());
   for(const type of ["blur","orientationchange","resize"])window.addEventListener(type,reset);
   let away=false;
-  function suspend(){
+  function suspend(event){
     if(away)return;
-    away=true;reset();window.recordPause?.();send("background");
+    away=true;reset();window.recordPause?.();
+    const why=event?.type;
+    send(why==="freeze"||why==="pagehide"?"background,"+why:"background");
   }
   function restore(){
     if(!away||document.hidden)return;
-    away=false;reset();send("foreground");
+    away=false;reset();window.resetPacing?.();send("foreground");
   }
   document.addEventListener("visibilitychange",()=>document.hidden?suspend():restore());
   document.addEventListener("freeze",suspend);

@@ -98,7 +98,7 @@
   review.onclick=()=>{if(rows&&!last.checking){review.disabled=true;send("review")}};
   for(const [key,n] of [["shortRun",15],["longRun",30]]){
     el(key).onclick=()=>{
-      if(last.legion&&!last.checking){run=null;summary="";dlg.close();send("trial,"+n)}
+      if(last.legion&&!last.checking){run=null;summary="";window.clearReport?.();dlg.close();send("trial,"+n)}
     };
   }
   // Keep Unity from receiving keyboard shortcuts typed in the search field.
@@ -112,11 +112,16 @@
     if(!st.menu&&dlg.open)dlg.close();
     if(st.menu){suspended=false;display()}
     if(!st.paused&&st.playing&&!document.hidden)suspended=false;
-    const waiting=suspended&&st.paused;
+    const waiting=st.paused&&(suspended||["hidden","pagehide","freeze"].includes(st.pauseReason));
     if(el("wake").hidden===waiting)el("wake").hidden=!waiting;
     const strip=el("trialStrip");
     if(st.trialSeconds){
       if(!run)run={peak:0,min:Infinity,max:0,stalled:false};
+      if(st.paused||!st.playing||!st.fps&&!st.slow){
+        strip.textContent="团战 "+time(st.elapsed)+" / "+time(st.trialSeconds)+(st.paused?" · 已暂停":" · 等待采样");
+        strip.hidden=false;
+        if(st.elapsed<st.trialSeconds)return;
+      }
       run.peak=Math.max(run.peak,st.managed);
       if(st.fps>0)run.min=Math.min(run.min,st.fps);
       if(st.playing && !st.fps && st.slow>=1000)run.stalled=true;

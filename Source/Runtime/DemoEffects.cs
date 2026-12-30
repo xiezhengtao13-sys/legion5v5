@@ -23,6 +23,7 @@ public sealed class DemoEffects : MonoBehaviour
     }
     internal TeamVision sight;
     class Instance { public CombatUnit attached; public bool? hidden; public Renderer[] fogParts; public GameObject root,visual; public float expires; }
+    readonly List<ParticleSystem> emitters=new List<ParticleSystem>(16);
     readonly List<Transform> anchors=new List<Transform>(128);
     readonly List<Instance> instances=new List<Instance>();
     public GameObject Play(Spec spec,Vector3 position,Quaternion rotation,Transform anchor=null,float duration=-1,bool sustain=false)
@@ -46,13 +47,15 @@ public sealed class DemoEffects : MonoBehaviour
             foreach(var mesh in visual.GetComponentsInChildren<MeshFilter>(true))
                 if(mesh.name=="m_trial01_0") mesh.sharedMesh=null;
         }
-        foreach(var system in visual.GetComponentsInChildren<ParticleSystem>(true)) {
+        visual.GetComponentsInChildren<ParticleSystem>(true,emitters);
+        foreach(var system in emitters) {
             var main=system.main;main.stopAction=ParticleSystemStopAction.None;
 #if UNITY_WEBGL
             if(WebPilot.Economy && main.maxParticles>24) {
-                main.maxParticles=WebPilot.Saver || instances.Count>=12 ? Mathf.Clamp(main.maxParticles/2,16,48) : Mathf.Clamp(main.maxParticles*2/3,24,96);
+                bool heavy=WebPilot.Saver || instances.Count>=12;
+                main.maxParticles=heavy ? Mathf.Clamp(main.maxParticles/2,12,40) : Mathf.Clamp(main.maxParticles*2/3,24,80);
                 var emissionBudget=system.emission;
-                emissionBudget.rateOverTimeMultiplier*=WebPilot.Saver ? .48f : .72f;
+                emissionBudget.rateOverTimeMultiplier*=heavy ? .44f : .72f;
             }
 #endif
             if(spec.id=="900_56" && !PreviewBladeMesh && system.name=="p_flare03_6") {
@@ -63,6 +66,7 @@ public sealed class DemoEffects : MonoBehaviour
             if(sustain) main.loop=true;
             system.Play(false);
         }
+        emitters.Clear();
         foreach(var trail in visual.GetComponentsInChildren<TrailRenderer>(true)) { trail.autodestruct=false;trail.Clear();trail.emitting=true; }
         foreach(var animation in visual.GetComponentsInChildren<Animation>(true)) if(animation.clip!=null) animation.Play(animation.clip.name);
         instances.Add(new Instance { attached=attached,fogParts=sight!=null && !Application.isBatchMode ? visual.GetComponentsInChildren<Renderer>(true) : null,root=root,visual=visual,expires=Time.time+(duration<0 ? spec.duration : duration) });Spawned++;return root;

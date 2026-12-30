@@ -41,7 +41,7 @@ async function run(saver=false){
       assert.equal(new TextDecoder().decode(data.parsedBody.subarray(0,15)),"UnityWebData1.0");
       sum=hash(data.parsedBody);
       await assert.rejects(()=>config.takeVerifiedData(null,{}));
-      assert.equal(canvas.width,saver?768:960);
+      assert.equal(canvas.width,saver?640:960);
       return {SendMessage(_,method,msg){sent.push(msg)}};
     }
   };
@@ -53,7 +53,7 @@ async function run(saver=false){
   assert(sum);
   if(saver)return {fetched,sum};
   const width=()=>elements.game.width;
-  elements.quickQuality.onclick();assert.equal(width(),768);
+  elements.quickQuality.onclick();assert.equal(width(),640);
   elements.quality.onclick();assert.equal(width(),1280);
   elements.quality.onclick();assert.equal(width(),960);
   elements.meter.getAttribute=()=>"true";
@@ -89,7 +89,14 @@ async function run(saver=false){
   assert.match(elements.stats.textContent,/P95 102 ms/);assert.match(elements.stats.textContent,/特效 12/);
   frames(23,20);assert.equal(sent.at(-1),"quality,2");frames(1,20);frames(8,30);assert.equal(width(),960);
   frames(5,12);elements.quality.onclick();frames(20,20);
-  assert.equal(sent.at(-1),"quality,2");assert.equal(width(),768);
+  assert.equal(sent.at(-1),"quality,2");assert.equal(width(),640);
+  elements.quality.onclick();elements.quality.onclick();
+  const repeated={sample:5,playing:true,fps:17,slow:100};
+  for(let i=0;i<12;i++)context.sampleQuality(repeated,208*1048576);
+  assert.equal(width(),960);
+  context.sampleQuality({...repeated,sample:6,slow:550,stalls:3},208*1048576);
+  assert.equal(width(),640);assert.equal(sent.at(-1),"quality,2");
+  context.window.resetPacing();
   return {fetched,sum};
 }
 (async()=>{

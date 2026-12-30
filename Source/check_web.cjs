@@ -146,9 +146,32 @@ update({menu:false,playing:false,paused:true});
 window.recordPause();update({menu:false,playing:false,paused:true});assert(el("wake").hidden);
 update({trialSeconds:900,elapsed:420,hits:3160,fps:0,p95:54,managed:11,paused:true});
 assert.match(el("trialStrip").textContent,/已暂停/);
-update({trialSeconds:900,elapsed:899,hits:7000,fps:19,p95:62,managed:13});
-update({trialSeconds:900,elapsed:900,hits:7010,fps:20,p95:53,managed:11});
+update({trialSeconds:900,playing:true,elapsed:899,hits:7000,fps:19,p95:62,managed:13});
+update({trialSeconds:900,playing:true,elapsed:900,hits:7010,fps:20,p95:53,managed:11});
 update({paused:true});
 assert.match(el("trialStrip").textContent,/完成 15:00.*7010.*19 FPS.*62 ms.*13 MiB/);
 update({menu:true});assert(el("trialStrip").hidden);
 console.log("Passed: repeated lifecycle events, manual pause, 15-minute results");
+
+// Check per-window deduplication and pause causes without conflating a paused
+// frame with a performance sample. This fixture is separate from the browser run.
+Object.assign(sandbox,{previousRate:30,performance:{now:()=>Date.now()}});
+for(const id of ["reportBody","reportDialog"])el(id).replaceChildren=function(){this.children=[]};
+el("reportDialog").showModal=()=>{el("reportDialog").open=true};
+vm.runInNewContext(read("report.js").toString(),sandbox);
+const record=(elapsed,sample,extra={})=>window.recordMatch({trialSeconds:1800,elapsed,playing:true,
+  paused:false,frames:44,fps:29,p95:45,slow:67,stalls:0,managed:12,hits:elapsed,sample,...extra},208*1048576);
+record(590,1,{stalls:1});record(591,1,{stalls:1});
+record(592,1,{playing:false,paused:true,pauseReason:"hidden",frames:0,fps:0});
+record(593,1,{playing:false,paused:true,pauseReason:"hidden",frames:0,fps:0});
+record(600,2,{slow:118});record(1800,3);
+assert(!el("reportOpen").hidden);el("reportOpen").onclick();
+assert.match(el("reportSummary").textContent,/暂停 1 次.*3 个采样窗口/);
+assert.match(el("reportEvents").textContent,/9:52 切到后台.*10:00 恢复/);
+assert.equal(el("reportBody").children[0].children[4].textContent,1);
+assert.equal(el("reportBody").children[1].children[3].textContent,118);
+console.log("Passed: match report deduplication, pause causes and minute boundaries");
+
+el("reportDialog").close=()=>{el("reportDialog").open=false};
+window.recordMatch({paused:true,menu:false});assert(!el("reportOpen").hidden);
+window.recordMatch({menu:true});assert(el("reportOpen").hidden);assert(!el("reportDialog").open);

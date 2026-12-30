@@ -27,21 +27,26 @@ public sealed class WebPilot : MonoBehaviour {
     float regroupAt,trialStart;
     int trialLength;
     float ignoreUntil;
-    void Suspend(){
+    void Suspend(string reason){
         StopStick();Cancel();locked=null;
         if(game && game.RoundActive && !game.selection.MenuOpen){
             game.skills?.CancelAim();
             game.Sight?.CancelEye();
-            if(!game.Paused)game.Pause(true);
+            if(!game.Paused)game.Pause(true,reason);
         }
         DiscardTimings();
     }
     void DiscardTimings(){
         ignoreUntil=Time.unscaledTime+.45f;
         Array.Clear(frameTimes,0,frameTimes.Length);samples=stalls=0;slowest=0;
-        frame.fps=frame.slow=0;statAt=Time.unscaledTime;
+        frame.fps=frame.slow=frame.p95=frame.stalls=frame.frames=0;statAt=Time.unscaledTime;
     }
-    void OnApplicationPause(bool paused){if(paused)Suspend();else DiscardTimings();}
+    void OnApplicationPause(bool paused){
+        // A WebGL host may suspend frames while the tab is still visible.
+        // Only explicit browser lifecycle notifications pause an active match.
+        if(paused){StopStick();Cancel();}
+        DiscardTimings();
+    }
     // Optional stress scenario only. Normal battles never enter this path.
     void TickTrial(){
         if(game.selection.MenuOpen){
@@ -78,7 +83,8 @@ public sealed class WebPilot : MonoBehaviour {
     [Serializable] sealed class Frame {
         public bool battle,menu,alive,aiming,valid,playing;
         public int fps,slow,p95,stalls,units,fx,shots,managed,castCount,slot,points,meters;
-        public string why,loading;
+        public string why,loading,pauseReason;
+        public int sample,collections;
         public bool paused,checking,legion;
         public int selected,reviewed,failed,elapsed,trialSeconds,hits,frames;
         public int targetHP;
@@ -226,7 +232,10 @@ public sealed class WebPilot : MonoBehaviour {
         var fields=message.Split(',');
         if(fields[0]=="touch"){requested=fields.Length>1 && fields[1]=="1";StopStick();reportAt=0;return;}
         if(fields[0]=="quality"){Quality(fields.Length>1 && int.TryParse(fields[1],out int mode) ? mode : 0);return;}
-        if(fields[0]=="background"){Suspend();return;}
+        if(fields[0]=="background"){
+            string cause=fields.Length>1 && (fields[1]=="freeze" || fields[1]=="pagehide") ? fields[1] : "hidden";
+            Suspend(cause);reportAt=0;return;
+        }
         if(fields[0]=="foreground"){DiscardTimings();reportAt=0;return;}
         if(fields[0]=="resume"){if(game && game.Paused)game.Pause(false);DiscardTimings();reportAt=0;return;}
 #if UNITY_WEBGL && !UNITY_EDITOR
@@ -280,7 +289,7 @@ public sealed class WebPilot : MonoBehaviour {
         float now=Time.unscaledTime;
         if(!playing || now<ignoreUntil){
             if(samples!=0)Array.Clear(frameTimes,0,frameTimes.Length);
-            samples=stalls=0;slowest=0;statAt=now;frame.fps=frame.slow=0;
+            samples=stalls=0;slowest=0;statAt=now;frame.fps=frame.slow=frame.p95=frame.stalls=frame.frames=0;
         }
         else {
             samples++;slowest=Mathf.Max(slowest,Time.unscaledDeltaTime);
@@ -290,6 +299,7 @@ public sealed class WebPilot : MonoBehaviour {
                 int rank=Mathf.CeilToInt(samples*.95f);
                 for(int i=0;i<frameTimes.Length;i++)if((rank-=frameTimes[i])<=0){frame.p95=i;break;}
                 Array.Clear(frameTimes,0,frameTimes.Length);
+                frame.sample++;frame.collections=GC.CollectionCount(0);
                 frame.frames=samples;frame.stalls=stalls;stalls=0;
                 frame.units=game.World.Count;frame.shots=game.ProjectileCount;
                 frame.fx=game.effects ? game.effects.ActiveCount : 0;
@@ -313,10 +323,10 @@ public sealed class WebPilot : MonoBehaviour {
         }
 #endif
         if(!changed && !playing)return;
-        frame.paused=game.Paused;
+        frame.paused=game.Paused;frame.pauseReason=game.PauseReason;
         frame.trialSeconds=trial && !menu ? trialLength : 0;
         frame.elapsed=trial ? (int)(Time.time-trialStart) : 0;frame.hits=game.HitsDelivered;
-        if(trial && frame.elapsed>=trialLength && !game.Paused){trial=false;game.Pause(true);}
+        if(trial && frame.elapsed>=trialLength && !game.Paused){trial=false;game.Pause(true,"complete");}
         frame.playing=playing;frame.menu=menu;frame.battle=battle;frame.alive=battle && game.Player.Alive;
         frame.slot=slotHeld;frame.aiming=aiming;frame.valid=aiming && preview && preview.PreviewValid;
         frame.why=aiming && preview && !frame.valid ? preview.Reason : "";
