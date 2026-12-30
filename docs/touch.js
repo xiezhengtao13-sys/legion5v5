@@ -11,7 +11,7 @@
     plus.onclick=()=>{if(active)send("plus,"+i)};
     return {btn,plus,box,letter,full:0,name:""};
   });
-  let walk=null,spell=null,repeat=0,attackId=null,queued=0,warnUntil=0;
+  let walk=null,spell=null,repeat=0,attackId=null,queued=0,warnUntil=0,banked=0,bankedUntil=0;
   function stopWalk(){
     if(walk)send("walk,0,0,0");
     walk=null;stick.firstElementChild.style.transform="";
@@ -67,9 +67,12 @@
     if(!visible)return;
     pad.classList.toggle("down",!active);
     const points=el("skillPoints");
-    points.hidden=!active||!state.points||!!spell;
+    const available=state.plus.some(Boolean);
+    const saved=available?0:state.points||0;
+    if(saved!==banked){banked=saved;bankedUntil=Date.now()+2600}
+    points.hidden=!active||!state.points||!!spell||(!available&&Date.now()>=bankedUntil);
     if(!points.hidden){
-      const caption="技能点 "+state.points+(state.plus.some(Boolean)?" · 点金色「升级」":" · 暂无可升级技能");
+      const caption="技能点 "+state.points+(available?" · 点金色「升级」":" · 已保留，等待等级解锁");
       if(points.textContent!==caption)points.textContent=caption;
     }
     if(spell&&!spell.cancel&&state.aiming&&state.slot===spell.slot){
