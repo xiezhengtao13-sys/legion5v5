@@ -48,8 +48,60 @@ function setAutoSaver(active){
 }
 // Match elapsed time on 60/90/120/144 Hz screens, with at most one frame of debt.
 let nextFrame=0,previousRate=0,sceneRate=0,pacedFrames=0,paceStart=0,measured=0;
+// A visible WebGL canvas can get one RAF per second even with an idle main
+// thread. One pending Unity callback is shared by RAF and a foreground timer.
+let timerPacing=false;
+window.scheduleLegionFrame=(()=>{
+  let pending=null,raf=0,timer=0,since=0,lastRAF=0;
+  function dispatch(){
+    const fn=pending;
+    pending=null;
+    if(fn)fn();
+  }
+  function animate(){
+    raf=0;
+    const now=performance.now();
+    if(timerPacing && now-lastRAF<100){
+      timerPacing=false;
+      clearTimeout(timer);timer=0;
+    }
+    lastRAF=now;
+    if(timerPacing){
+      raf=requestAnimationFrame(animate);
+    }else dispatch();
+  }
+  function watch(){
+    timer=0;
+    if(!pending)return;
+    if(document.hidden||!document.hasFocus()){
+      timerPacing=false;
+      return;
+    }
+    const now=performance.now(),left=400-(now-since);
+    if(!timerPacing && left>0){
+      timer=setTimeout(watch,Math.ceil(left));return;
+    }
+    timerPacing=true;
+    window.flushLegionInput?.();
+    dispatch();
+  }
+  function arm(){
+    if(!pending||timer||document.hidden)return;
+    timer=setTimeout(watch,timerPacing?Math.max(4,Math.ceil(nextFrame-performance.now())):400);
+  }
+  document.addEventListener("visibilitychange",()=>{
+    clearTimeout(timer);timer=0;timerPacing=false;lastRAF=0;
+    since=performance.now();arm();
+  });
+  window.addEventListener?.("focus",arm);
+  return fn=>{
+    pending=fn;since=performance.now();
+    if(!raf)raf=requestAnimationFrame(animate);
+    arm();
+  };
+})();
 function skipLegionFrame(now){
-  const rate=sceneRate || (autoSaver||quality===2 ? 20 : quality===1 ? 30 : 0);
+  const rate=sceneRate || (autoSaver||quality===2 ? 20 : quality===1||timerPacing ? 30 : 0);
   if(rate!==previousRate){nextFrame=paceStart=measured=0;previousRate=rate}
   if(!rate){paceStart=0;measured=0;return false}
   if(now+.8<nextFrame)return true;
@@ -87,7 +139,7 @@ function sampleQuality(state,heap){
   if(!el("stats").hidden){
     const info=rate+(measured?" · 调度 "+measured+"/"+previousRate:"")+" · "+canvas.width+"×"+canvas.height+" · WASM "+Math.round(heap/1048576)+" MiB"+
       (state.managed>0?" · 托管 "+state.managed+" MiB":"");
-    const times=state.p95!=null?"\nP95 "+state.p95+" ms · 最慢 "+state.slow+" ms · 慢帧 "+state.stalls:"";
+    const times=state.p95!=null?(timerPacing?" · 备用调度":"")+"\nP95 "+state.p95+" ms · 最慢 "+state.slow+" ms · 慢帧 "+state.stalls:"";
     const work=state.units!=null?" · 单位 "+state.units+" · 特效 "+state.fx+" · 弹道 "+state.shots:"";
     el("stats").textContent=info+times+work;
     el("stats").classList.toggle("hot",state.p95>=80||state.stalls>=2);
@@ -161,7 +213,7 @@ canvas.addEventListener("keydown",e=>{
   if(["Tab","Space","F9","F10"].includes(e.code)||e.ctrlKey&&["KeyQ","KeyW","KeyE"].includes(e.code))e.preventDefault();
 });
 async function init(){
-  const info=await fetch("build.json?v=8",{cache:"no-cache"});
+  const info=await fetch("build.json?v=81",{cache:"no-cache"});
   if(!info.ok)throw Error("无法获取游戏版本");
   build=await info.json();
   if(build.format!==4)throw Error("版本正在更新");
@@ -289,7 +341,7 @@ async function start(){
         return {parsedBody};
       },
       streamingAssetsUrl:"StreamingAssets",
-      productName:"Legion5v5",companyName:"Legion",productVersion:"0.8.0",
+      productName:"Legion5v5",companyName:"Legion",productVersion:"0.8.1",
       matchWebGLToCanvasSize:false,devicePixelRatio:1,
       showBanner:(text,kind)=>{if(kind==="error")fail(Error("游戏启动异常")); console.warn(text)}
     },p=>{

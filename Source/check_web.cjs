@@ -16,7 +16,7 @@ for(const name of ["code","data","framework"]){
   const raw=zlib.gunzipSync(Buffer.concat(parts));
   assert.equal(raw.length,meta.size);
   if(name==="code")assert(WebAssembly.validate(raw));
-  if(name==="framework")assert(raw.includes("LegionReceive")&&raw.includes("skipLegionFrame"));
+  if(name==="framework")assert(raw.includes("LegionReceive")&&raw.includes("skipLegionFrame")&&raw.includes("scheduleLegionFrame"));
 }
 assert.equal(total,build.bytes);
 assert.equal(build.format,4);

@@ -133,12 +133,17 @@
     control.xSent=x;control.ySent=y;
     send([kind,slot,x,y].join(","));
   }
+  function flush(){
+    queued=0;
+    if(active&&walk)emit(walk,"walk",0);
+    if(active&&spell&&!spell.cancel)emit(spell,"aim",spell.slot);
+  }
+  window.flushLegionInput=()=>{
+    if(!queued)return;
+    cancelAnimationFrame(queued);flush();
+  };
   function schedule(){
-    if(!queued)queued=requestAnimationFrame(()=>{
-      queued=0;
-      if(active&&walk)emit(walk,"walk",0);
-      if(active&&spell&&!spell.cancel)emit(spell,"aim",spell.slot);
-    });
+    if(!queued)queued=requestAnimationFrame(flush);
   }
   function steer(e,first=false){
     if(walk?.id!==e.pointerId)return;

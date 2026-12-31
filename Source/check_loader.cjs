@@ -13,8 +13,64 @@ const memory={
 };
 const hash=b=>createHash("sha256").update(b).digest("hex");
 const read=name=>fs.readFileSync(root+name);
+// Model an otherwise responsive browser that delivers WebGL RAF at 1 Hz.
+// The real Unity runner schedules its next frame before returning.
+function testScheduler(context,events){
+  let now=0,focused=true,uid=0,draws=0,inputs=0;
+  const pending=new Map(),timers=new Map();
+  const {window,document}=context;
+  Object.assign(context,{
+    performance:{now:()=>now},
+    requestAnimationFrame:fn=>{pending.set(++uid,fn);return uid},
+    setTimeout:(fn,ms)=>{timers.set(++uid,{fn,at:now+ms});return uid},
+    clearTimeout:id=>timers.delete(id)
+  });
+  document.hasFocus=()=>focused;
+  window.flushLegionInput=()=>inputs++;
+  function runner(){
+    if(!window.skipLegionFrame(now))draws++;
+    window.scheduleLegionFrame(runner);
+  }
+  function step(to,raf=false){
+    while(timers.size){
+      assert.equal(timers.size,1);
+      const [id,{fn,at}]=timers.entries().next().value;
+      if(at>to)break;
+      assert(at>now);
+      now=at;timers.delete(id);fn();
+    }
+    now=to;
+    if(raf){
+      assert.equal(pending.size,1);
+      const [id,fn]=pending.entries().next().value;
+      pending.delete(id);fn();
+    }
+  }
+  window.resetPacing();window.scheduleLegionFrame(runner);
+  for(let i=1;i<=60;i++)step(i*1000/60,true);
+  assert.equal(draws,30);assert.equal(inputs,0);
+  step(1399);assert.equal(draws,30);
+  step(2000,true);step(3000,true);
+  assert(draws>=77&&draws<=79);assert(inputs>45);
+  step(3017,true);
+  const restored=inputs,normal=draws;
+  for(let i=1;i<=60;i++)step(3017+i*1000/60,true);
+  assert.equal(inputs,restored);assert(Math.abs(draws-normal-30)<=1);
+  step(4600);assert(inputs>restored);
+  const before=draws;
+  document.hidden=true;events.visibilitychange();step(7000);
+  assert.equal(draws,before);assert.equal(timers.size,0);
+  focused=false;document.hidden=false;events.visibilitychange();step(8000);
+  assert.equal(draws,before);
+  focused=true;events.focus();step(9000);
+  assert(draws>before&&draws<=before+19);
+  assert.equal(pending.size,1);
+  step(9017,true);step(9034,true);
+  window.resetPacing();
+}
 async function run(saver=false){
   let fetched=0;const sent=[];
+  const events={};
   const elements={};
   const document={
     getElementById(id){return elements[id]??={
@@ -22,12 +78,12 @@ async function run(saver=false){
     }},
     head:{append(n){if(n.onload)n.onload()}},
     createElement(){return {getContext:()=>({getExtension:()=>null})}},
-    addEventListener(){}
+    addEventListener(name,fn){events[name]=fn}
   };
   let sum;
   const context={
     document,navigator:{maxTouchPoints:2},location:{href:base},matchMedia:()=>({matches:true}),
-    window:{DecompressionStream},caches:{open:async()=>memory},console,crypto:globalThis.crypto,
+    window:{DecompressionStream,addEventListener:document.addEventListener},caches:{open:async()=>memory},console,crypto:globalThis.crypto,
     TextDecoder,URL,Response,Uint8Array,ReadableStream,AbortController,performance,DecompressionStream,
     clearTimeout,setTimeout,Blob,
     fetch:async path=>{
@@ -52,6 +108,7 @@ async function run(saver=false){
   await elements.play.onclick();
   assert(sum);
   if(saver)return {fetched,sum};
+  testScheduler(context,events);
   const width=()=>elements.game.width;
   elements.quickQuality.onclick();assert.equal(width(),640);
   elements.quality.onclick();assert.equal(width(),1280);

@@ -1,6 +1,6 @@
 {
   "format": 4,
-  "bytes": 39631338,
+  "bytes": 39631346,
   "loader": "loader-44b0a9a52839941e.js",
   "code": {
     "size": 18225002,
@@ -19,13 +19,13 @@
     ]
   },
   "framework": {
-    "size": 380282,
+    "size": 380312,
     "type": "application/javascript",
     "parts": [
       {
-        "name": "framework-216be46a3009081ef635.bin",
-        "bytes": 80098,
-        "hash": "216be46a3009081ef635ad5baf31fdedbd187db212137f082a73c1cce69d6c6a"
+        "name": "framework-599749c1245d54c209d7.bin",
+        "bytes": 80106,
+        "hash": "599749c1245d54c209d7cea9fb74f30910d629de95bbb89d6b67b9c4f3749dd5"
       }
     ]
   },

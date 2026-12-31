@@ -53,6 +53,7 @@ def package(source, docs):
             divisor=b"Browser.mainLoop.timingValue>1&&Browser.mainLoop.currentFrameNumber%Browser.mainLoop.timingValue!=0"
             if data.count(divisor)!=1: raise RuntimeError("Check WebGL frame pacing hook for this Unity version")
             data=data.replace(divisor,b'(window.skipLegionFrame?window.skipLegionFrame(performance.now()):'+divisor+b')')
+            data=add_scheduler(data)
         entry=info[key]={'size':len(data),'type':mime,'parts':[]}
         compressed=gzip.compress(data,compresslevel=6,mtime=0)
         step=4*1024**2
@@ -86,6 +87,11 @@ def package(source, docs):
     (folder/"gallery.jpg").write_bytes((bundles/"gallery.jpg").read_bytes())
     print("On demand",len(roster),sum(item["bytes"] for item in roster.values()))
     (docs/'build.json').write_text(json.dumps(info,indent=2)+'\n',encoding='utf8')
+
+def add_scheduler(data):
+    call=b'Browser.requestAnimationFrame(Browser.mainLoop.runner)'
+    if data.count(call)!=1: raise RuntimeError("Check Unity WebGL RAF scheduler")
+    return data.replace(call,b'(window.scheduleLegionFrame||Browser.requestAnimationFrame)(Browser.mainLoop.runner)')
 
 if __name__=='__main__':
     package(Path(sys.argv[1]),Path(__file__).resolve().parents[1]/'docs')
