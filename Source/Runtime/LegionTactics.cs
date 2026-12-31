@@ -104,7 +104,7 @@ internal sealed partial class LegionBrain {
         float delay=Mathf.Max(0,u.nextAttackAt-now)+Mathf.Min(game.rules.windup,u.interval*.35f);
         delay+=Mathf.Max(0,distance-u.range-x.HitRadius)/Mathf.Max(.1f,actor.BaseSpeed);
         if(u.shotSpeed>0)delay+=Mathf.Min(distance,u.range+x.HitRadius)/u.shotSpeed;
-        return x.health-game.IncomingBasic(x,team,Mathf.Min(delay,2));
+        return x.health-game.IncomingBasic(x,team,Mathf.Min(delay,2),u);
     }
     bool Kite(CombatUnit hero,int friends,int enemies) {
         if(u.range<5 || !actor.Navigable || now<kiteReady || now+.34f>=u.nextAttackAt ||

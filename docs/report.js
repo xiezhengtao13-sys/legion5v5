@@ -26,6 +26,11 @@
     }
     if(!run||run.finished||s.elapsed<run.elapsed)begin(s.trialSeconds);
     run.elapsed=s.elapsed;run.hits=s.hits;
+    if(s.natural){
+      if((run.rounds??0)<s.rounds)event("第 "+s.rounds+" 局结束，"+(s.wins>(run.wins??0)?"蓝方":"红方")+"胜");
+      run.rounds=s.rounds;run.wins=s.wins;
+      run.summary=" · 已结束 "+s.rounds+" 局 · 蓝方胜 "+s.wins+" · 测试英雄补兵 "+s.cs+" / 施法 "+s.casts+" / 团战决策 "+s.groupTicks;
+    }
     if(s.paused!==run.paused){
       if(s.paused){
         run.pauses++;event(causes[s.pauseReason]||"未知暂停");
@@ -63,7 +68,7 @@
       body.append(tr);
     }
     el("reportSummary").textContent="对局 "+seconds(run.elapsed)+" · 实际 "+seconds(run.duration)+" · 命中 "+run.hits+
-      " · 暂停 "+run.pauses+" 次 · "+run.rows.length+" 个采样窗口 · 堆峰值 "+run.maxHeap+" MiB · 托管峰值 "+run.maxManaged+" MiB";
+      " · 暂停 "+run.pauses+" 次 · "+run.rows.length+" 个采样窗口 · 堆峰值 "+run.maxHeap+" MiB · 托管峰值 "+run.maxManaged+" MiB"+(run.summary||"");
     el("reportEvents").textContent=(run.events.join("  /  ")||"无中途暂停")+"。第 10 行为对局第 9–10 分钟，时间单位 ms，内存单位 MiB。";
     dialog.showModal();
   };

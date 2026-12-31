@@ -46,6 +46,11 @@ public sealed partial class HeroActor : MonoBehaviour,IHeroCommands
         if(combat.progression!=null && combat.progression.Enabled) {
             Progression=GetComponent<HeroProgression>() ?? gameObject.AddComponent<HeroProgression>();Progression.Initialize(this,combat.progression);
         }
+        if(unit.player && combat.structures){
+            agent.acceleration=Mathf.Max(agent.acceleration,65);
+            agent.angularSpeed=Mathf.Max(agent.angularSpeed,960);
+            agent.stoppingDistance=Mathf.Min(agent.stoppingDistance,.12f);
+        }
         if(Skills!=null) Skills.Bind(this);
     }
     static MapLoadoutSelection.Loadout Snapshot(MapLoadoutSelection.Loadout s) {
@@ -76,13 +81,21 @@ public sealed partial class HeroActor : MonoBehaviour,IHeroCommands
         if(AttackTarget!=target) Stop();AttackTarget=target;pathAt=0;return true;
     }
     public bool Cast(int slot,Vector3 point,CombatUnit target=null) { return Active && Unit.Alive && Skills!=null && Skills.Cast(slot,point,target); }
+    internal void ReleaseTarget(CombatUnit fired){
+        if(AttackTarget!=fired)return;
+        AttackTarget=null;
+        if(Agent)Agent.updateRotation=true;
+    }
     public void Stop(bool stopMovement=true) {
         CancelTravel();AttackTarget=null;if(Skills!=null) Skills.OnMove();
+        // A cancelled wind-up has not fired. Keep the cooldown once the shot is committed.
+        if(Unit && Unit.player && Unit.WindingUp && Unit.Alive && !Unit.AttackLocked && Time.time<Unit.strikeAt)
+            Unit.nextAttackAt=Time.time;
         if(Unit!=null) { Unit.pendingTarget=null;if(Skills==null || !Skills.Spinning) Unit.motionUntil=0; }
         if(Agent!=null) Agent.updateRotation=true;
         if(stopMovement) Halt();
     }
-    void Halt() { if(Navigable) { Agent.ResetPath();Agent.isStopped=true;Agent.velocity=Vector3.zero; } }
+    void Halt() { if(Navigable && (!Agent.isStopped || Agent.hasPath || Agent.velocity.sqrMagnitude>.0001f)) { Agent.ResetPath();Agent.isStopped=true;Agent.velocity=Vector3.zero; } }
     public void Tick() {
         if(!Active) return;
         if(!Unit.Alive) { if(Unit.canRespawn && Time.time>=Unit.respawnAt) Unit.Revive();return; }
@@ -101,7 +114,7 @@ public sealed partial class HeroActor : MonoBehaviour,IHeroCommands
         if(target!=null) {
             if(Combat.InRange(Unit,target)) { Halt();if(Agent!=null) Agent.updateRotation=false;Combat.TryWindup(Unit,target); }
             else if(!Unit.MovementLocked && !Unit.WindingUp && Time.time>=pathAt) {
-                if(Agent!=null) Agent.updateRotation=true;pathAt=Time.time+.3f;
+                if(Agent!=null) Agent.updateRotation=true;pathAt=Time.time+(Unit.player ? .12f : .3f);
                 var point=Combat.structures!=null ? Combat.structures.Approach(target,Unit.transform.position) : target.transform.position;
                 if(!SetPath(point)) Stop();
             }

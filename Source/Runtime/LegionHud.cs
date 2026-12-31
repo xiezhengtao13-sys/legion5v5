@@ -194,13 +194,14 @@ public sealed partial class LegionMatch {
                     (guide.Distance>0 ? guide.Distance.ToString("0.0")+" 米   " : "")+"左键施放   右键取消";
                 else if(guide && !string.IsNullOrEmpty(guide.Reason))hint=guide.Reason+"   右键取消";
             }
+            if(p.SkillPoints>0 && suggest<0 && s.ArmedSlot<0 && u.Alive && p.Level==2)hint="已保留技能点   ·   3 级可升级普通技能";
             if(suggest>=0 && s.ArmedSlot<0)hint="技能点 "+p.SkillPoints+"   ·   推荐升级 "+"QWE"[suggest]+"   "+ShortName(s.CurrentSkill(suggest).name)+"    按 U 加点";
             if(s.ArmedSlot<0 && !string.IsNullOrEmpty(game.Feedback))hint=game.Feedback;
             if(string.IsNullOrEmpty(hint)){
                 if(!u.Alive)hint="等待复活   ·   P 查看出装   ·   按住 Tab 查看战绩";
                 else if(game.selection.rig.Inspecting)hint="正在查看远处战场    ·    空格回到自己";
                 else if(sec<25 && Enabled)hint=Role+"出发   ·   右键移动和攻击   ·   A 攻击移动   ·   S 停止";
-                else if(sec<65)hint="敌方小兵金色血条提示可补刀   ·   右键点选小兵";
+                else if(sec<65)hint="金色小兵可补刀   ·   按 C 补刀   ·   按住右键走位";
                 else hint="Shift + 技能键 瞄准    B 回城    P 出装    按住 Tab 查看战绩";
             }
             Box(new Rect(331,563,638,29),line);

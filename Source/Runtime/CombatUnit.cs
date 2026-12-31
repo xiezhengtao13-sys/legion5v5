@@ -124,7 +124,7 @@ public sealed partial class CombatUnit : MonoBehaviour
         if(source.actor && source.actor.Progression) source.actor.Progression.Contact(this,damageType,skill);
         if(basic && defender) defender.Retaliate(source);
         if(team<2 && source.team<2 && !periodic)owner.Sight?.Expose(source,true);
-        owner.ShowDamage(this,received); aggro=true;lastAttacker=source;
+        owner.ShowDamage(this,received,source,damageType,critical); aggro=true;lastAttacker=source;
         if(kind==Kind.Monster && owner.jungle!=null) owner.jungle.OnDamaged(this,source);
         if(!Alive) {
             health=0; pendingTarget=null; targetCollider.enabled=false;

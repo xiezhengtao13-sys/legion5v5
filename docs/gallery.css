@@ -80,7 +80,7 @@
 #pcKeys{display:none}
 body:not(.touchMode):has(#stage.playing) .bar .fade{display:none}
 @media(min-width:960px) and (min-height:570px){
-  body:not(.touchMode):has(#stage.playing) #pcKeys{display:flex;gap:1.6vw;color:#bdd1d6;font-size:13px;white-space:nowrap}
+  body:not(.touchMode):has(#stage.playing) #pcKeys{display:flex;gap:clamp(7px,1vw,18px);color:#bdd1d6;font-size:13px;white-space:nowrap}
   #pcKeys kbd{color:#f6d697;border:1px solid #50636d;background:#1a3039;border-radius:4px;font:bold 12px system-ui;padding:1px 6px;margin-right:3px}
 }
 @media (max-height:500px){#roles{padding:1px 0 4px}.lab span{display:none}.lab{padding:3px 0 0;justify-content:flex-end}}

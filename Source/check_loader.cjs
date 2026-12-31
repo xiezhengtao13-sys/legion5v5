@@ -118,7 +118,7 @@ async function run(saver=false,desktop=false){
   assert(sum);
   if(desktop){
     assert.equal(focused,"game");
-    for(const code of ["Tab","Space","KeyA","KeyS","KeyU","KeyY","F9","F10"]){
+    for(const code of ["Tab","Space","KeyA","KeyC","KeyS","KeyU","KeyY","F9","F10"]){
       let captured=false;
       elements.game.events.keydown({code,preventDefault:()=>captured=true});
       assert(captured,code);

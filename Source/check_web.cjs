@@ -209,3 +209,12 @@ console.log("Passed: match report deduplication, pause causes and minute boundar
 el("reportDialog").close=()=>{el("reportDialog").open=false};
 window.recordMatch({paused:true,menu:false});assert(!el("reportOpen").hidden);
 window.recordMatch({menu:true});assert(el("reportOpen").hidden);assert(!el("reportDialog").open);
+
+record(0,1,{natural:true,rounds:0,wins:0,cs:0,casts:0,groupTicks:0});
+record(600,2,{natural:true,rounds:1,wins:1,cs:15,casts:43,groupTicks:90});
+record(1200,3,{natural:true,rounds:2,wins:1,cs:39,casts:81,groupTicks:170});
+record(1800,4,{natural:true,rounds:2,wins:1,cs:60,casts:97,groupTicks:250});
+el("reportOpen").onclick();
+assert.match(el("reportSummary").textContent,/已结束 2 局.*蓝方胜 1.*补兵 60.*施法 97.*团战决策 250/);
+assert.match(el("reportEvents").textContent,/第 1 局结束，蓝方胜.*第 2 局结束，红方胜/);
+console.log("Passed: consecutive natural 5v5 matches report both winners and cumulative activity");

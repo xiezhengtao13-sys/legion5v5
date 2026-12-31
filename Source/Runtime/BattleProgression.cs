@@ -66,7 +66,10 @@ public sealed partial class BattleProgression : MonoBehaviour
         if(building) {
             var team=combat.Heroes.Where(a=>a!=null && a.Active && a.Unit.team==source.team && a.Progression!=null).ToArray();
             for(int i=0;i<team.Length;i++) team[i].Progression.Earn(0,gold/team.Length+(i<gold%team.Length ? 1 : 0));
-        } else if(source.actor!=null && source.actor.Progression!=null) source.actor.Progression.Earn(0,gold);
+        } else if(source.actor!=null && source.actor.Progression!=null) {
+            source.actor.Progression.Earn(0,gold);
+            if(source==combat.Player)combat.ShowBounty(victim,gold);
+        }
         if(victim.kind==CombatUnit.Kind.Monster && source.actor!=null && source.actor.Progression!=null && source.Alive && (victim.nativeId=="47001" || victim.nativeId=="47003")) source.actor.Progression.GiveBuff(victim.nativeId=="47003");
     }
     public bool InShop(CombatUnit u) {

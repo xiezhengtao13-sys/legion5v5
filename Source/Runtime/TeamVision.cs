@@ -15,11 +15,14 @@ public sealed partial class TeamVision {
     [Serializable] class Data { public float hero,minion,building;public Shape[] regions; }
     const int Size=464,Half=Size/2;
     internal const float Reveal=1.6f;
-    readonly Data data=JsonUtility.FromJson<Data>(SightData.Json);
+    static readonly Data data=JsonUtility.FromJson<Data>(SightData.Json);
     readonly CombatDemo game;
     readonly Quaternion yaw,inv;
     readonly Vector3 origin=new Vector3(3,0,0);
-    readonly byte[] patches=new byte[Size*Size];
+    // Immutable map geometry only. Vision masks, wards and reveals belong to the current match.
+    static byte[] brushCache;
+    static float brushYaw;
+    readonly byte[] patches;
     readonly byte[][] light={new byte[Size*Size],new byte[Size*Size]};
     readonly Dictionary<BattleJungle.Camp,float>[] spawn={new Dictionary<BattleJungle.Camp,float>(),new Dictionary<BattleJungle.Camp,float>()};
     internal float Expected(int side,BattleJungle.Camp camp) {
@@ -40,15 +43,20 @@ public sealed partial class TeamVision {
     Mesh mesh;
     public TeamVision(CombatDemo game) {
         this.game=game;yaw=Quaternion.Euler(0,game.selection.rig.yaw,0);inv=Quaternion.Inverse(yaw);
-        foreach(var r in data.regions) {
-            float c=Mathf.Cos(r.yaw),s=Mathf.Sin(r.yaw);
-            var center=Local(r.Center);int radius=Mathf.CeilToInt(2*(r.a+r.b))+2;
-            for(int y=Mathf.Max(0,(int)center.z-radius);y<=Mathf.Min(Size-1,(int)center.z+radius);y++)
-            for(int x=Mathf.Max(0,(int)center.x-radius);x<=Mathf.Min(Size-1,(int)center.x+radius);x++) {
-                var d=yaw*new Vector3(x+.5f-center.x,0,y+.5f-center.z)*.5f;
-                if(r.circle ? d.sqrMagnitude<=r.a*r.a : Mathf.Abs(c*d.x-s*d.z)<=r.a && Mathf.Abs(s*d.x+c*d.z)<=r.b)
-                    patches[y*Size+x]=(byte)r.patch;
+        if(brushCache!=null && brushYaw==game.selection.rig.yaw)patches=brushCache;
+        else{
+            patches=new byte[Size*Size];
+            foreach(var r in data.regions) {
+                float c=Mathf.Cos(r.yaw),s=Mathf.Sin(r.yaw);
+                var center=Local(r.Center);int radius=Mathf.CeilToInt(2*(r.a+r.b))+2;
+                for(int y=Mathf.Max(0,(int)center.z-radius);y<=Mathf.Min(Size-1,(int)center.z+radius);y++)
+                for(int x=Mathf.Max(0,(int)center.x-radius);x<=Mathf.Min(Size-1,(int)center.x+radius);x++) {
+                    var d=yaw*new Vector3(x+.5f-center.x,0,y+.5f-center.z)*.5f;
+                    if(r.circle ? d.sqrMagnitude<=r.a*r.a : Mathf.Abs(c*d.x-s*d.z)<=r.a && Mathf.Abs(s*d.x+c*d.z)<=r.b)
+                        patches[y*Size+x]=(byte)r.patch;
+                }
             }
+            brushYaw=game.selection.rig.yaw;brushCache=patches;
         }
         foreach(var r in data.regions)
             if(NavMesh.SamplePosition(r.Center,out var h,2,NavMesh.AllAreas) && Brush(h.position)==r.patch)hides.Add(h.position);

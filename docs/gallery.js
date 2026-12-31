@@ -58,7 +58,7 @@
     if(!rows||!dlg.open)return;
     const busy=last.checking;
     el("useLook").disabled=review.disabled=busy;
-    el("shortRun").disabled=el("longRun").disabled=busy||!last.legion;
+    el("matchRun").disabled=el("shortRun").disabled=el("longRun").disabled=busy||!last.legion;
     const msg=last.loading || (!last.legion?"请先选择 5v5 分路":last.reviewed?
       "已检查 "+last.reviewed+" 套 · 失败 "+last.failed:"全量约 "+total+" MiB · 按套验证并释放");
     if(el("reviewStatus").textContent!==msg)el("reviewStatus").textContent=msg;
@@ -122,7 +122,7 @@
   dlg.addEventListener("close",()=>canvas.focus({preventScroll:true}));
   dlg.addEventListener("wheel",e=>e.stopPropagation(),{passive:true});
   review.onclick=()=>{if(rows&&!last.checking){review.disabled=true;send("review")}};
-  for(const [key,n] of [["shortRun",15],["longRun",30]]){
+  for(const [key,n] of [["shortRun",15],["longRun",30],["matchRun","match"]]){
     el(key).onclick=()=>{
       if(last.legion&&!last.checking){run=null;summary="";window.clearReport?.();dlg.close();send("trial,"+n)}
     };
@@ -142,9 +142,10 @@
     if(el("wake").hidden===waiting)el("wake").hidden=!waiting;
     const strip=el("trialStrip");
     if(st.trialSeconds){
+      const mode=st.natural?"自动对局 "+(st.rounds+1)+" · ":"团战 ";
       if(!run)run={peak:0,min:Infinity,max:0,stalled:false};
       if(st.paused||!st.playing||!st.fps&&!st.slow){
-        strip.textContent="团战 "+time(st.elapsed)+" / "+time(st.trialSeconds)+(st.paused?" · 已暂停":" · 等待采样");
+        strip.textContent=mode+time(st.elapsed)+" / "+time(st.trialSeconds)+(st.paused?" · 已暂停":" · 等待采样");
         strip.hidden=false;
         if(st.elapsed<st.trialSeconds)return;
       }
@@ -152,7 +153,7 @@
       if(st.fps>0)run.min=Math.min(run.min,st.fps);
       if(st.playing && !st.fps && st.slow>=1000)run.stalled=true;
       run.max=Math.max(run.max,st.p95);
-      const prefix="团战 "+time(st.elapsed)+" / "+time(st.trialSeconds)+" · "+st.hits+" 命中 · ";
+      const prefix=mode+time(st.elapsed)+" / "+time(st.trialSeconds)+" · "+st.hits+" 命中 · ";
       const msg=prefix+(st.paused?"已暂停":!st.fps&&!st.slow?"正在采样":(st.fps||"<1")+" FPS"+(measured?" · 调度 "+measured+"/"+previousRate:"")+" · P95 "+st.p95+" ms · 托管 "+st.managed+" MiB");
       if(strip.textContent!==msg)strip.textContent=msg;
       if(strip.hidden)strip.hidden=false;

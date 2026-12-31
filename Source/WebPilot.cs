@@ -23,7 +23,15 @@ public sealed class WebPilot : MonoBehaviour {
     int samples,stalls;
     readonly int[] frameTimes=new int[1001];
     bool aiming;
-    bool pendingTrial,trial;
+    bool pendingTrial,trial,natural;
+    LegionBrain testPlayer;
+    int completedHits,completedGames,blueWins,completedCS,completedCasts,completedGroups;
+    float matchStart;
+    void Pilot(){
+        var m=game.Legion;
+        testPlayer=new LegionBrain(m,game.Player.actor,m.PlayerPlan,m.position,m.Role);
+        matchStart=game.structures.StartedAt;
+    }
     float regroupAt,trialStart;
     int trialLength;
     float ignoreUntil;
@@ -50,7 +58,7 @@ public sealed class WebPilot : MonoBehaviour {
     // Optional stress scenario only. Normal battles never enter this path.
     void TickTrial(){
         if(game.selection.MenuOpen){
-            trial=false;
+            trial=false;testPlayer=null;
 #if UNITY_WEBGL && !UNITY_EDITOR
             if(!game.selection.Loading)pendingTrial=false;
 #endif
@@ -61,7 +69,20 @@ public sealed class WebPilot : MonoBehaviour {
             pendingTrial=false;
             if(game.Heroes.Count!=10)return;
             trial=true;trialStart=regroupAt=Time.time;
-            foreach(var u in game.structures.Units)if(u.kind==Kind.Crystal)u.health=u.maxHealth=100000000;
+            completedHits=completedGames=blueWins=completedCS=completedCasts=completedGroups=0;
+            if(natural)Pilot();
+            else foreach(var u in game.structures.Units)if(u.kind==Kind.Crystal)u.health=u.maxHealth=100000000;
+        }
+        if(trial && natural){
+            if(game.structures.StartedAt!=matchStart){trial=false;testPlayer=null;return;}
+            if(game.structures.MatchEnded){
+                completedHits+=game.HitsDelivered;completedGames++;
+                completedCS+=game.Legion.playerCS;completedCasts+=game.skills.Casts;completedGroups+=testPlayer.groups;
+                if(game.structures.Winner==0)blueWins++;
+                game.ResetRound();Pilot();
+            }
+            if(Ready)testPlayer.Tick();
+            return;
         }
         if(trial && game.structures.StartedAt>trialStart+.1f)trial=false;
         if(!trial || Time.time<regroupAt)return;
@@ -84,7 +105,8 @@ public sealed class WebPilot : MonoBehaviour {
         public bool battle,menu,alive,aiming,valid,playing;
         public int fps,slow,p95,stalls,units,fx,shots,managed,castCount,slot,points,meters;
         public string why,loading,pauseReason;
-        public int sample,collections;
+        public int sample,collections,rounds,wins,cs,casts,groupTicks;
+        public bool natural;
         public bool paused,checking,legion;
         public int selected,reviewed,failed,elapsed,trialSeconds,hits,frames;
         public int targetHP;
@@ -245,7 +267,8 @@ public sealed class WebPilot : MonoBehaviour {
             }
             if(fields[0]=="review"){game.selection.ReviewAll();reportAt=0;return;}
             if(fields[0]=="trial" && game.Legion.Enabled){
-                trialLength=fields.Length==2 && fields[1]=="30" ? 1800 : 900;
+                natural=fields.Length==2 && fields[1]=="match";
+                trialLength=natural || fields.Length==2 && fields[1]=="30" ? 1800 : 900;
                 pendingTrial=true;game.selection.EnterMap();reportAt=0;return;
             }
         }
@@ -325,8 +348,14 @@ public sealed class WebPilot : MonoBehaviour {
         if(!changed && !playing)return;
         frame.paused=game.Paused;frame.pauseReason=game.PauseReason;
         frame.trialSeconds=trial && !menu ? trialLength : 0;
-        frame.elapsed=trial ? (int)(Time.time-trialStart) : 0;frame.hits=game.HitsDelivered;
-        if(trial && frame.elapsed>=trialLength && !game.Paused){trial=false;game.Pause(true,"complete");}
+        frame.elapsed=trial ? (int)(Time.time-trialStart) : 0;frame.hits=game.HitsDelivered+(trial ? completedHits : 0);
+        frame.natural=trial && natural;
+        if(frame.natural){
+            frame.rounds=completedGames;frame.wins=blueWins;
+            frame.cs=completedCS+game.Legion.playerCS;frame.casts=completedCasts+game.skills.Casts;
+            frame.groupTicks=completedGroups+testPlayer.groups;
+        }
+        if(trial && frame.elapsed>=trialLength && !game.Paused){trial=false;testPlayer=null;game.Pause(true,"complete");}
         frame.playing=playing;frame.menu=menu;frame.battle=battle;frame.alive=battle && game.Player.Alive;
         frame.slot=slotHeld;frame.aiming=aiming;frame.valid=aiming && preview && preview.PreviewValid;
         frame.why=aiming && preview && !frame.valid ? preview.Reason : "";

@@ -41,12 +41,20 @@ public sealed partial class CombatDemo : MonoBehaviour
     public int Revivals { get; private set; }
     public int ProjectileCount { get { return projectiles.Count; } }
     // Read-only last-hit forecast. Never roll crit or run contact callbacks here.
-    internal float IncomingBasic(CombatUnit target,int team,float seconds) {
+    internal float IncomingBasic(CombatUnit target,int team,float seconds,CombatUnit attacker=null) {
         float damage=0;
         foreach(var shot in projectiles) {
             if(shot.target!=target || !shot.source || shot.source.team!=team || shot.skillRound)continue;
             if(Vector3.Distance(shot.position,target.transform.position+Vector3.up*target.aimHeight)<=seconds*shot.speed)
                 damage+=ResolveDamage(shot.source,target,shot.damage,0,null,true);
+        }
+        foreach(var ally in Heroes){
+            if(!ally || !ally.Unit || ally.Unit.team!=team || ally.Unit.pendingTarget!=target || !ally.Unit.Alive ||
+               ally.Unit==attacker)continue;
+            var src=ally.Unit;
+            float travel=src.shotSpeed>0 ? Vector3.Distance(src.transform.position,target.transform.position)/
+                (ally.Loadout.heroId=="430" ? 30 : src.shotSpeed) : 0;
+            if(src.strikeAt+travel<=Time.time+seconds)damage+=ResolveDamage(src,target,src.damage,0,null,true);
         }
         foreach(var x in structures.Units) {
             if(!x || x.pendingTarget!=target || !x.Alive || x.team!=team)continue;
@@ -69,13 +77,13 @@ public sealed partial class CombatDemo : MonoBehaviour
     public void Pause(bool value,string reason="manual") {
         confirmAction=0;
         if(value==Paused || value && (!RoundActive || selection.MenuOpen || structures!=null && structures.MatchEnded)) return;
-        if(value) { savedTimeScale=Time.timeScale;Time.timeScale=0;if(skills!=null) skills.CancelAim(); }
+        if(value) { DropInput();savedTimeScale=Time.timeScale;Time.timeScale=0;if(skills!=null) skills.CancelAim(); }
         else Time.timeScale=savedTimeScale;
         PauseReason=value ? reason : "";
         Paused=value;
     }
     class Projectile { public bool recycled; public CombatUnit source,target; public Vector3 position; public float damage,expires,speed,updatedAt; public bool followup,skillRound,rollAtImpact,critical; public DemoEffects.Spec impact; public int round,cast; public LineRenderer line; public GameObject effect; }
-    class Number { public string caption; public Vector3 position; public float amount,expires; public CombatUnit target;public int cue,frame,hits; }
+    class Number { public int tone;public bool critical;public string caption; public Vector3 position; public float amount,expires; public CombatUnit target;public int cue,frame,hits; }
     internal bool HasGearCue(CombatUnit target,int id) {
         foreach(var n in numbers) if(n.target==target && n.cue==id && n.expires>Time.time) return true;
         return false;
@@ -109,7 +117,7 @@ public sealed partial class CombatDemo : MonoBehaviour
 
     public void BeginRound()
     {
-        attackWalking=false;orderUntil=feedbackUntil=0;confirmAction=0;
+        ClearOrders();orderUntil=feedbackUntil=0;confirmAction=0;
         selection.rig.shop=progression;
         EndRound(); round++; arena=new GameObject("PracticeArena");
         RoundActive=true; HitsDelivered=Kills=PlayerDeaths=Revivals=0;
@@ -277,6 +285,7 @@ public sealed partial class CombatDemo : MonoBehaviour
     {
         if(!RoundActive || selection.MenuOpen) return;
         if(!automated && Input.GetKeyDown(KeyCode.Escape)) {
+            DropInput();
             if(Paused)Pause(false);
             else if(progression!=null && progression.ShopOpen) progression.SetShop(false);
             else if(Legion!=null && Legion.Pinned)Legion.CloseBoard();
@@ -292,6 +301,10 @@ public sealed partial class CombatDemo : MonoBehaviour
         if(!automated && Legion!=null && Input.GetKeyDown(KeyCode.F10))Legion.developer=!Legion.developer;
         if(!automated) {
             var traveler=Player.actor;
+            if(Player.WindingUp && Time.time>=Player.strikeAt)ResolveWindup(Player);
+            if(!Input.GetMouseButton(1) || !Player.Alive || progression && progression.ShopOpen)dragging=false;
+            if(Input.GetKeyDown(KeyCode.B)||Input.GetKeyDown(KeyCode.D)||Input.GetKeyDown(KeyCode.F)||
+               Input.GetKeyDown(KeyCode.Z)||Input.GetKeyDown(KeyCode.S))ClearOrders();
             if(progression!=null && progression.Enabled && Input.GetKeyDown(KeyCode.P))progression.SetShop(!progression.ShopOpen);
             if(!progression || !progression.ShopOpen) {
             if(Input.GetKeyDown(KeyCode.Y) && progression && progression.Enabled && traveler.Progression)
@@ -310,17 +323,24 @@ public sealed partial class CombatDemo : MonoBehaviour
                 }
             }
             bool eyeClick=Sight!=null && Sight.InputEyes(onMap);
-            if(!eyeClick && !onMap && skills!=null && skills.ArmedSlot>=0 && Input.GetMouseButtonDown(0) && !skills.PointerOverHud(Input.mousePosition)) skills.CastFromCursor(skills.ArmedSlot);
+            if(!eyeClick && !onMap && skills!=null && skills.ArmedSlot>=0 && Input.GetMouseButtonDown(0) && !skills.PointerOverHud(Input.mousePosition)) DesktopCast(skills.ArmedSlot);
             bool field=!eyeClick && !onMap && (!skills || !skills.PointerOverHud(Input.mousePosition));
             if(field && Input.GetKeyDown(KeyCode.A) && skills && skills.ArmedSlot<0 && traveler.TravelAim==0 &&
-                selection.rig.ProjectGround(Input.mousePosition,demo.spawn.y,out var attackPoint))AttackMove(attackPoint);
+                selection.rig.ProjectGround(Input.mousePosition,demo.spawn.y,out var attackPoint))GroundOrder(attackPoint,Pick(Input.mousePosition),true);
+            if(field && Input.GetKeyDown(KeyCode.C) && Player.Alive && skills && skills.ArmedSlot<0 && traveler.TravelAim==0 &&
+               selection.rig.ProjectGround(Input.mousePosition,demo.spawn.y,out var lastPoint))LastHit(lastPoint);
             if(field && Input.GetMouseButtonDown(1)) {
                 if(skills!=null && skills.ArmedSlot>=0)skills.CancelAim();
                 else {
-                var target=Pick(Input.mousePosition);
-                if(target!=null) Attack(target);
-                else { Vector3 point; if(selection.rig.ProjectGround(Input.mousePosition,demo.spawn.y,out point)) Move(point); }
+                    var target=Pick(Input.mousePosition);
+                    dragging=!target;dragAt=Time.time+.16f;
+                    if(target)GroundOrder(target.transform.position,target,false);
+                    else if(selection.rig.ProjectGround(Input.mousePosition,demo.spawn.y,out var point))GroundOrder(point,null,false);
                 }
+            }else if(dragging && field && Time.time>=dragAt && traveler.TravelAim==0 && skills.ArmedSlot<0){
+                dragAt=Time.time+.09f;
+                if(selection.rig.ProjectGround(Input.mousePosition,demo.spawn.y,out var cursor) &&
+                   LegionMatch.Dist(cursor,orderPoint)>.38f)GroundOrder(cursor,null,false);
             }
             if(!onMap && skills && Player.actor.Progression && Player.actor.Progression.OwnsAxes &&
                 Input.GetKeyDown(KeyCode.H) && !skills.PointerOverHud(Input.mousePosition))
@@ -345,7 +365,7 @@ public sealed partial class CombatDemo : MonoBehaviour
                         var block=skills.BlockReason(i);
                         if(block!="" || skills.Remaining(i)>0)Notify(block!="" ? block : "冷却中");
                         else {traveler.CancelTravel();Sight?.CancelEye();skills.Arm(i);}
-                    } else if(!skills.CastFromCursor(i)) Notify(skills.Message);
+                    } else DesktopCast(i);
                 }
                 if(Legion!=null && Legion.Enabled) { if(Input.GetKeyDown(KeyCode.F9)) Legion.Toggle(); }
                 else if(Input.GetKeyDown(KeyCode.F8)) skills.TogglePractice();
@@ -354,6 +374,7 @@ public sealed partial class CombatDemo : MonoBehaviour
             }
         }
         if(structures!=null && structures.MatchEnded) { ClearProjectiles();return; }
+        if(!automated){FlushOrder();FinishSingleAttack();}
         if(attackWalking)TickAttackMove();
         Legion?.Tick();
         activeHeroes.Clear();activeHeroes.AddRange(Heroes);
@@ -393,6 +414,7 @@ public sealed partial class CombatDemo : MonoBehaviour
         bool tower=unit.kind==CombatUnit.Kind.Tower || unit.kind==CombatUnit.Kind.Fountain;
         if(!tower && !unit.Pose(clip,false,true)) throw new Exception("Attack animation is missing: "+clip);
         Sight?.Expose(unit);
+        if(unit==Player)windStarted=Time.time;
         unit.pendingTarget=target; unit.strikeAt=Time.time+rules.windup; unit.nextAttackAt=Time.time+unit.interval/unit.GearAttackRate;
         unit.motionUntil=Time.time+(tower ? rules.windup : unit.animationPlayer.GetClip(clip).length);
         if(unit.stats!=null) {
@@ -408,6 +430,7 @@ public sealed partial class CombatDemo : MonoBehaviour
         if(!unit.WindingUp || Time.time<unit.strikeAt) return;
         var target=unit.pendingTarget; unit.pendingTarget=null;
         if(!unit.Alive || unit.AttackLocked || target==null || !target.Alive || !Seen(unit.team,target) || !InRange(unit,target) || !CanDamage(unit,target)) return;
+        if(unit==Player && target==finisher){finisher=null;unit.actor.ReleaseTarget(target);}
         float damage=unit.actor!=null && unit.actor.Skills!=null ? unit.actor.Skills.AutoDamage() : unit.damage;
         if(unit.actor && unit.actor.Skills && unit.actor.Skills.LaunchBurst(target,damage)) return;
         bool critical=false;
@@ -504,7 +527,7 @@ public sealed partial class CombatDemo : MonoBehaviour
         if(unit.IsProjection) return;
         foreach(var a in Heroes.ToArray()) if(a!=null && a.Skills!=null && a.Unit!=unit && a.Unit.Alive) a.Skills.RosterDeath(unit,source);
         if(unit.actor!=null) unit.actor.OnDeath();
-        if(unit.player) { PlayerDeaths++;Status="已死亡，稍后在己方出生点复活。"; }
+        if(unit.player) { ClearOrders();PlayerDeaths++;Status="已死亡，稍后在己方出生点复活。"; }
         else if(Player!=null && source==Player && unit.team!=Player.team) Kills++;
         World.NotifyDeath(unit,source);
         if(structures!=null) { structures.UnitDied(unit);if(structures.MatchEnded) numbers.Clear(); }
@@ -513,17 +536,28 @@ public sealed partial class CombatDemo : MonoBehaviour
         World.NotifyRevive(unit);
         if(unit.player) { Revivals++;Status="已在己方出生点复活。"; }
     }
-    public void ShowDamage(CombatUnit unit,float amount) {
+    internal void ShowBounty(CombatUnit victim,int gold){
+        if(gold<=0 || !Player || !Player.Alive)return;
+        if(victim.kind==CombatUnit.Kind.Minion){
+            Notify("补刀成功   +"+gold+" 金");bountyUntil=Time.time+.7f;
+        }
+        numbers.Add(new Number {target=Player,cue=-1,caption=(victim.kind==CombatUnit.Kind.Minion ? "补刀 " : "")+"+"+gold+" 金",
+            position=Player.transform.position+Vector3.up*3.85f,expires=Time.time+.8f});
+    }
+    public void ShowDamage(CombatUnit unit,float amount,CombatUnit source=null,int type=0,bool critical=false) {
+        // Keep hero trades and player hits readable. The health bars already show wave attrition.
+        if(Compact && source && source!=Player && unit!=Player && !source.actor && !unit.actor && !critical)return;
+        int tone=unit==Player ? 1 : source==Player ? (type==1 ? 3 : type==2 ? 4 : 2) : 0;
         // Aggregate only the display. Combat, shields, debuffs and healing
         // have already been resolved independently for each component.
         int lane=0;
         for(int i=numbers.Count-1;i>=0;i--) {
             var n=numbers[i];
             if(n.cue!=0 || n.target!=unit) continue;
-            if(n.frame==Time.frameCount) { n.amount+=amount;n.hits++;n.caption=null;return; }
+            if(n.frame==Time.frameCount && n.tone==tone) { n.critical|=critical;n.amount+=amount;n.hits++;n.caption=null;return; }
             if(n.expires>Time.time+.55f) lane++;
         }
-        numbers.Add(new Number {target=unit,frame=Time.frameCount,hits=1,
+        numbers.Add(new Number {target=unit,frame=Time.frameCount,hits=1,tone=tone,critical=critical,
             position=unit.transform.position+Vector3.up*(2.1f+.5f*(lane%3)),amount=amount,expires=Time.time+.8f});
     }
     internal bool HasDamageTotal(CombatUnit unit,int count,float loss) =>
@@ -533,11 +567,17 @@ public sealed partial class CombatDemo : MonoBehaviour
         var root=new GameObject(label); root.transform.SetParent(parent,false); var line=root.AddComponent<LineRenderer>();
         line.sharedMaterial=lineMaterial; line.numCapVertices=4; line.shadowCastingMode=ShadowCastingMode.Off; line.receiveShadows=false; return line;
     }
+    readonly Vector3[] ringVertices=new Vector3[48];
+    static readonly Vector3[] circle=Enumerable.Range(0,48).Select(i=>{
+        float angle=i*Mathf.PI*2/48;
+        return new Vector3(Mathf.Cos(angle),0,Mathf.Sin(angle));
+    }).ToArray();
     public LineRenderer CreateRing(string label,float radius,Transform parent)
     {
         var ring=CreateLine(label,parent); ring.useWorldSpace=false; ring.loop=true; ring.positionCount=48;
         ring.startWidth=ring.endWidth=.07f;
-        for(int i=0;i<48;i++) { float angle=i*Mathf.PI*2/48; ring.SetPosition(i,new Vector3(Mathf.Cos(angle)*radius,0,Mathf.Sin(angle)*radius)); }
+        for(int i=0;i<circle.Length;i++)ringVertices[i]=circle[i]*radius;
+        ring.SetPositions(ringVertices);
         return ring;
     }
 
@@ -570,8 +610,10 @@ public sealed partial class CombatDemo : MonoBehaviour
         else if(!Compact)DrawLegacyStatus();
         if(Event.current.type==EventType.Repaint) {
         var matrix=GUI.matrix; GUI.matrix=Matrix4x4.identity;
+        plateCount=0;
         if(structures==null || !structures.MatchEnded) {
-            foreach(var unit in World) if(structures==null || !selection.rig.Overview || unit.kind==CombatUnit.Kind.Hero) DrawHealth(unit);
+            if(Player)DrawHealth(Player);
+            foreach(var unit in World) if(unit!=Player && (structures==null || !selection.rig.Overview || unit.kind==CombatUnit.Kind.Hero)) DrawHealth(unit);
         }
         if(numberStyle==null)numberStyle=new GUIStyle(GUI.skin.label) { fontSize=18,alignment=TextAnchor.MiddleCenter };
         if(!selection.rig.Overview) foreach(var number in numbers) {
@@ -579,15 +621,19 @@ public sealed partial class CombatDemo : MonoBehaviour
             var point=demo.view.WorldToScreenPoint(number.position+Vector3.up*(.8f-(number.expires-Time.time)));
             if(point.z<=0 || point.x< -65 || point.x>Screen.width+65 || point.y< -50 || point.y>Screen.height || UnderPanel(point))continue;
             // Reserve screen space for the nameplate regardless of camera zoom.
-            string caption=number.caption ??= number.cue==0 ? "-"+number.amount.ToString("0")+(number.hits>1 ? " ("+number.hits+"段)" : "") :
+            string caption=number.caption ??= number.cue==0 ? (number.critical ? "暴击 -" : "-")+number.amount.ToString("0")+(number.hits>1 ? " ("+number.hits+"段)" : "") :
                 number.cue==63050 ? "重伤" : number.cue==63020 ? "法术吸收" :
                 number.cue==63006 ? "生命流失" : number.cue==63017 ? "燃烧" : "减速";
             var original=numberStyle.normal.textColor;
-            var box=new Rect(point.x-65,Screen.height-point.y-50,130,26);
+            var box=DamageBox(point,caption.Length);
+            if(box.y<0 || UnderPanel(new Vector3(box.center.x,Screen.height-box.center.y,0)))continue;
+            if(plateCount<plates.Length)plates[plateCount++]=box;
             numberStyle.normal.textColor=Color.black;
             GUI.Label(box,caption,numberStyle);
             box.y-=2;
-            numberStyle.normal.textColor=number.cue==0 ? Color.white : (number.cue==63050 || number.cue==63017 || number.cue==63006) ? new Color(1,.47f,.35f) : new Color(.45f,.93f,1);
+            numberStyle.normal.textColor=number.cue==-1 ? new Color(1,.84f,.24f) :
+                number.cue==0 ? (number.tone==1 ? new Color(1,.38f,.32f) : number.tone==2 ? new Color(1,.75f,.4f) :
+                number.tone==3 ? new Color(.47f,.85f,1) : number.tone==4 ? Color.white : new Color(.82f,.86f,.92f,.77f)) : (number.cue==63050 || number.cue==63017 || number.cue==63006) ? new Color(1,.47f,.35f) : new Color(.45f,.93f,1);
             GUI.Label(box,caption,numberStyle);
             numberStyle.normal.textColor=original;
         }
@@ -623,6 +669,21 @@ public sealed partial class CombatDemo : MonoBehaviour
         if(GUI.Button(new Rect(14,250,210,36),structures==null ? "重置练习（T）" : "重新开局（T）")) ResetRound();
         if(structures!=null) structures.DrawSummary();
     }
+    // Fixed storage for nearby nameplates. Crowd damage should not obscure names or health.
+    readonly Rect[] plates=new Rect[48];
+    int plateCount;
+    Rect DamageBox(Vector3 point,int glyphs){
+        float w=Mathf.Clamp(14*glyphs,40,140);
+        var rect=new Rect(point.x-w*.5f,Screen.height-point.y-50,w,26);
+        for(int pass=0;pass<5;pass++){
+            float y=rect.y;
+            for(int i=0;i<plateCount;i++)if(plates[i].Overlaps(rect))
+                rect.y=plates[i].y-rect.height-2;
+            if(y==rect.y)break;
+        }
+        if(rect.y<Screen.height-point.y-176)rect.y=-1;
+        return rect;
+    }
     void DrawHealth(CombatUnit unit)
     {
         if(unit==null || Sight!=null && (!Seen(0,unit) || unit.team!=0 && !Sight.Lit(0,unit.transform.position) && !Sight.Revealed(unit) && unit.kind!=CombatUnit.Kind.Hero)) return;
@@ -636,13 +697,27 @@ public sealed partial class CombatDemo : MonoBehaviour
         bool minion=unit.kind==CombatUnit.Kind.Minion;
         if((minion || unit.kind==CombatUnit.Kind.Monster) && !unit.Alive) return;
         float width=minion ? 45 : unit.player ? 112 : 96,height=minion ? 5 : unit.player ? 10 : 7,x=point.x-width*.5f,y=Screen.height-point.y;
+        if(plateCount<plates.Length && !minion){
+            var plate=new Rect(x-15,y-26,width+30,height+35);
+            if(!selection.rig.Overview){
+                float originalTop=plate.y;
+                for(int k=0;k<2;k++){
+                    for(int i=0;i<plateCount;i++)if(plate.Overlaps(plates[i]))
+                        plate.y=plates[i].y-plate.height-2;
+                }
+                if(plate.y<0 || originalTop-plate.y>68 || UnderPanel(new Vector3(point.x,Screen.height-plate.center.y,0)))
+                    plate.y=originalTop;
+                y=plate.y+26;
+            }
+            plates[plateCount++]=plate;
+        }
         if(healthLabel==null)healthLabel=new GUIStyle(GUI.skin.label) { fontSize=13,alignment=TextAnchor.MiddleCenter };
         var label=healthLabel;
-        if(!minion) GUI.Label(new Rect(x-25,y-25,146,24),unit.Alive ? unit.label+(structures!=null && structures.IsProtected(unit) ? " · 保护" : "") :
+        if(!minion) GUI.Label(new Rect(point.x-73,y-25,146,24),unit.Alive ? unit.label+(structures!=null && structures.IsProtected(unit) ? " · 保护" : "") :
             unit.canRespawn ? "复活 "+Mathf.CeilToInt(unit.respawnAt-Time.time) : "已摧毁",label);
         if(skills!=null && unit.Alive) {
             string control=Time.time<unit.stunUntil ? "眩晕" : Time.time<unit.fearUntil ? "恐惧" : Time.time<unit.rootUntil ? "定身" : Time.time<unit.tauntUntil ? "嘲讽" : Time.time<unit.silenceUntil ? "沉默" : Time.time<unit.slowUntil ? "减速" : "";
-            if(control!="") GUI.Label(new Rect(x-25,y+9,146,22),control,label);
+            if(control!="") GUI.Label(new Rect(point.x-73,y+(unit.player ? 17 : 9),146,22),control,label);
         }
         Color color=GUI.color; GUI.color=new Color(.12f,.12f,.12f,.9f); GUI.DrawTexture(new Rect(x,y,width,height),Texture2D.whiteTexture);
         if(unit.player || Player.actor && Player.actor.AttackTarget==unit){
@@ -651,7 +726,13 @@ public sealed partial class CombatDemo : MonoBehaviour
             GUI.color=new Color(.02f,.04f,.06f);
             GUI.DrawTexture(new Rect(x,y,width,height),Texture2D.whiteTexture);
         }
-        bool finish=minion && unit.team==1 && Player.Alive && unit.health<=ResolveDamage(Player,unit,skills ? skills.PreviewAuto() : Player.damage,0,null,true);
+        bool finish=minion && unit.team==1 && Player.Alive && InRange(Player,unit) && LastHitMargin(unit)<=0;
+        if(unit.player && unit.WindingUp){
+            GUI.color=new Color(.04f,.08f,.13f,.95f);
+            GUI.DrawTexture(new Rect(x,y+height+3,width,4),Texture2D.whiteTexture);
+            GUI.color=new Color(1,.83f,.36f);
+            GUI.DrawTexture(new Rect(x,y+height+3,width*Mathf.InverseLerp(windStarted,unit.strikeAt,Time.time),4),Texture2D.whiteTexture);
+        }
         GUI.color=finish ? new Color(1,.84f,.25f) : unit.player ? new Color(.29f,1,.61f) : unit.team==2 ? new Color(1,.75f,.2f) : unit.team==0 ? new Color(.25f,.85f,.5f) : new Color(1,.25f,.25f);
         GUI.DrawTexture(new Rect(x,y,width*unit.health/unit.maxHealth,height),Texture2D.whiteTexture);
         if(finish)GUI.DrawTexture(new Rect(x-5,y-2,3,height+4),Texture2D.whiteTexture);

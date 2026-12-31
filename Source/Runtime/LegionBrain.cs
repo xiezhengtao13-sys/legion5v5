@@ -111,17 +111,42 @@ internal sealed partial class LegionBrain {
         if(target)Walk(game.structures.Approach(target,pos),"推进");
         else Walk(path[path.Length-1],"守线");
     }
+    // A struggling jungler can use safe waves or small camps until they recover.
+    bool LanerNearby(CombatUnit creep){
+        foreach(var ally in game.Heroes)
+            if(ally!=actor && ally.Unit.team==team && ally.Unit.Alive && !ally.Travelling &&
+               Dist(ally.transform.position,creep.transform.position)<ally.Unit.range+3)return true;
+        return false;
+    }
+    bool UnderLevel(){
+        if(role!=4 || Tier==0 || match.Age<100 || match.orders[team].defend)return false;
+        int ahead=0;
+        foreach(var mate in game.Heroes)
+            if(mate.Unit.team==team && mate.Progression && mate.Progression.Level>=p.Level+2)ahead++;
+        return ahead>=2;
+    }
     bool Jungle() {
         if(role!=4 || match.Age<14 || game.jungle==null)return false;
+        bool recover=UnderLevel();
         if(camp!=null && game.Sight.Lit(team,camp.center) && camp.returning) {avoidCamp=camp.id;avoidUntil=now+12;}
         if(camp==null || game.Sight.Lit(team,camp.center) && camp.returning || game.Sight.Expected(team,camp)-now>18) {
             camp=game.jungle.Camps.Where(c=>(!game.Sight.Lit(team,c.center) || !c.returning) && (now>=avoidUntil || avoidCamp!=c.id) && game.Sight.Expected(team,c)-now<=18
                 && Dist(c.center,match.home[team])<Dist(c.center,match.home[1-team])
                 && c.members.All(x=>x.data.monster!="47012" && x.data.monster!="47013"))
-                .OrderBy(c=>Dist(pos,c.center)+Mathf.Max(0,game.Sight.Expected(team,c)-now)*2+(c.members.Any(x=>x.data.monster=="47001" || x.data.monster=="47003") ? p.Level<3 ? 50 : -12 : 0)).FirstOrDefault();
+                .OrderBy(c=>Dist(pos,c.center)+Mathf.Max(0,game.Sight.Expected(team,c)-now)*2+(c.members.Any(x=>x.data.monster=="47001" || x.data.monster=="47003") ? p.Level<3 || recover ? 50 : -12 : 0)).FirstOrDefault();
         }
         if(camp==null)return false;
         var foe=camp.members.Select(x=>x.unit).Where(x=>x && x.Alive && game.Seen(team,x) && game.CanDamage(u,x)).OrderBy(x=>x.health).FirstOrDefault();
+        if(foe && recover && Range(foe)<11 && camp.target!=u){
+            float incoming=0;
+            foreach(var m in camp.members)
+                if(m.unit && m.unit.Alive && game.Seen(team,m.unit))
+                    incoming+=m.unit.damage/Mathf.Max(.25f,m.unit.interval);
+            float seconds=foe.health/Mathf.Max(1,u.damage)*u.interval;
+            if(incoming*seconds>u.health*.72f){
+                avoidCamp=camp.id;avoidUntil=now+16;camp=null;return false;
+            }
+        }
         if(!foe || Range(foe)>11) Walk(camp.center,"巡野");
         else Fight(foe,"打野");
         return true;
@@ -177,6 +202,28 @@ internal sealed partial class LegionBrain {
         if(!actor.Cast(slot,aimAt ?? aim,t))return false;
         castAt=now+(wait>0 ? wait : .65f);spells[slot]++;return true;
     }
+    // Yield only if another laner can actually farm this wave. A roaming jungler or a recalling ally cannot.
+    bool YieldToLaner(CombatUnit creep){
+        if(role!=3 || !creep || creep.kind!=Kind.Minion || match.orders[team].defend)return false;
+        foreach(var ally in game.Heroes){
+            if(ally==actor || !ally.Unit.Alive || ally.Unit.team!=team || ally.Travelling || ally.Unit.AttackLocked)continue;
+            if(ally.Unit.range<5 && ally.AttackTarget!=creep)continue;
+            bool jungler=ally.Unit==game.Player && match.position==4;
+            foreach(var b in match.bots)if(b.actor==ally){jungler=b.role==4;break;}
+            if(jungler)continue;
+            if(Dist(ally.transform.position,creep.transform.position)>ally.Unit.range+2.5f)continue;
+            if(ally.AttackTarget==creep || match.Age<360 || creep.health<=3*(u.damage+ally.Unit.damage))return true;
+        }
+        return false;
+    }
+    void GuardWave(CombatUnit creep){
+        if(actor.AttackTarget && actor.AttackTarget.kind==Kind.Minion)actor.Stop();
+        yields++;state="让兵";
+        float radius=game.progression.Data.experienceRadius;
+        if(Range(creep)>radius*.85f)
+            Walk(Vector3.MoveTowards(creep.transform.position,u.spawn,radius*.6f),"护线");
+        else if(actor.Navigable && actor.Agent.hasPath && Range(creep)<radius*.7f)actor.Stop();
+    }
     void Fight(CombatUnit t,string action) {
         state=action;lastCombat=now;
         if(action=="补刀") {if(actor.AttackTarget!=t)actor.Attack(t);return;}
@@ -209,6 +256,8 @@ internal sealed partial class LegionBrain {
         float moved=Dist(prev,pos);if(moved<5)travel+=moved;prev=pos;
         if(!u.Alive) {until=searchUntil=0;state="阵亡";returning=false;point=0;rotateUntil=0;camp=null;return;}
         if(hits!=u.hitsReceived) {hurtAt=now;hits=u.hitsReceived;}
+        if(role==3 && u.WindingUp && !u.AttackLocked && now>=u.tauntUntil && YieldToLaner(u.pendingTarget))
+            actor.Stop();
         if(u.AttackLocked || now<u.tauntUntil || skills.Busy || skills.Channeling || skills.Spinning || skills.Dashing || u.WindingUp)return;
         Grow();
         bool home=game.progression.InShop(u);
@@ -224,20 +273,35 @@ internal sealed partial class LegionBrain {
         CombatUnit hero=null,creep=null,building=null,tower=null;
         int friends=0,enemies=0,locks=0;
         float best=999,min=999,structure=999,scan=profile.scan>0 ? profile.scan : 15;
-        bool last=false,carry=false;
+        bool last=false;
         foreach(var a in game.Heroes) {
             var x=a.Unit;
             if(a==actor || !x.Alive || !game.Seen(team,x) || Range(x)>scan)continue;
-            if(x.team==team) {friends++;if(x.range>=5)carry=true;continue;}
+            if(x.team==team) {friends++;continue;}
             if(!game.CanDamage(u,x))continue;
             enemies++;
-            int allies=game.Heroes.Count(y=>y!=actor && y.Unit.team==team && y.Unit.Alive && y.AttackTarget==x && Range(y.Unit)<scan);
+            int allies=0;
+            foreach(var y in game.Heroes)
+                if(y!=actor && y.Unit.team==team && y.Unit.Alive && y.AttackTarget==x && Range(y.Unit)<scan &&
+                   Dist(y.transform.position,x.transform.position)<=y.Unit.range+3)allies++;
             bool threatens=a.AttackTarget && a.AttackTarget.actor && a.AttackTarget.team==team &&
-                (a.AttackTarget.health<a.AttackTarget.maxHealth*.5f || a.AttackTarget.range>=5);
-            float score=Range(x)+x.health/x.maxHealth*8-allies*(Tier==2 ? 5 : Tier==0 ? 1 : 4)-(actor.AttackTarget==x ? 2 : 0)
-                -(threatens && role==3 ? 6 : threatens && Tier==2 ? 4 : 0)
+                (a.AttackTarget.health<a.AttackTarget.maxHealth*.5f || a.AttackTarget.range>=5) &&
+                Dist(a.transform.position,a.AttackTarget.transform.position)<x.range+2;
+            float gap=Mathf.Max(0,Range(x)-u.range-x.HitRadius);
+            bool open=gap==0 && game.InRange(u,x);
+            bool caught=x.stunUntil>now || x.rootUntil>now;
+            float score=Range(x)+x.health/x.maxHealth*8-Mathf.Min(allies,2)*(Tier==2 ? 4 : Tier==0 ? 1 : 3)
+                -(actor.AttackTarget==x ? 2 : 0)-(threatens && role==3 ? 6 : threatens && Tier==2 ? 4 : 0)
                 -(Tier>0 && x.Invisible && game.Sight.Detected(team,x.transform.position) ? 4 : 0)
-                -(Tier==2 && allies>0 && x.health<x.maxHealth*.4f ? 3 : 0)-(x.stunUntil>now || x.rootUntil>now ? 2 : 0);
+                -(Tier==2 && allies>0 && x.health<x.maxHealth*.4f ? 3 : 0)-(caught ? 2 : 0);
+            if(Tier>0){
+                // Prefer targets we can actually reach. A far backliner must not pull a ranged hero through the frontline.
+                score+=gap*(u.range>=5 ? 1.35f : .5f);
+                if(open)score-=3;
+                if(threatens && (role==3 || role==0) && gap<3)score-=4;
+                if(open && x.health<=game.ResolveDamage(u,x,u.damage,0,null,true))score-=8;
+                if(open && x.range>=5 && !caught)score-=1;
+            }
             if(score<best) {hero=x;best=score;}
         }
         foreach(var x in game.structures.Units) {
@@ -258,6 +322,7 @@ internal sealed partial class LegionBrain {
             } else if(d<structure) {building=x;structure=d;}
         }
         var plan=match.orders[team];
+        bool recover=UnderLevel();
         bool gate=plan.target && (plan.target.tier==4 || plan.target.kind==Kind.Crystal);
         bool exchange=!gate && role<3 && !hero && !home && hp>.5f && match.Trade(team,lane,match.Age);
         if(exchange) {
@@ -267,9 +332,45 @@ internal sealed partial class LegionBrain {
         bool split=exchange || role==0 && !gate && plan.lane!=lane && match.Age>=540 &&
             game.structures.Units.Any(x=>x.Alive && x.kind==Kind.Tower && x.team!=team && x.lane==lane);
         bool rally=plan.group && !split || plan.defend && (role>=3 || lane==plan.lane || Dist(pos,match.home[team])<55);
+        if(recover && hero && !gate && !home && friends==0 && Range(hero)<10 && hero.actor.Progression &&
+           hero.actor.Progression.Level>=p.Level+2 && hero.health>hero.maxHealth*.35f){
+            Walk(Vector3.MoveTowards(pos,u.spawn,7),"避战发育");breakUntil=now+.5f;return;
+        }
+        if(Tier>0 && !home && !gate && hero && enemies>=2 && !plan.defend){
+            // Compare nearby fighting strength, not just the number of icons in vision.
+            float ours=hp,theirs=0;
+            Vector3 fallback=u.spawn;
+            float closest=18;
+            foreach(var a in game.Heroes){
+                var x=a.Unit;
+                if(a==actor || !x.Alive || !game.Seen(team,x))continue;
+                float d=Range(x);
+                if(d>13)continue;
+                float weight=(.25f+.75f*x.health/x.maxHealth)*(x.stunUntil>now ? .45f : 1);
+                if(x.team==team){
+                    if(!a.Travelling)ours+=weight;
+                    if(!a.Travelling && d<closest && Dist(x.transform.position,u.spawn)+2<Dist(pos,u.spawn)){
+                        closest=d;fallback=x.transform.position;
+                    }
+                }else theirs+=weight;
+            }
+            if(theirs>ours*1.42f && Range(hero)<10 && (hp<.72f || friends==0) &&
+               !(Range(hero)<=u.range && hero.health<=u.damage*.75f)){
+                var away=pos-hero.transform.position;away.y=0;
+                var retreat=pos+(away.normalized+(fallback-pos).normalized*1.4f).normalized*4;
+                if(!SafeLanding(retreat))retreat=Vector3.MoveTowards(pos,fallback,5);
+                Walk(retreat,"撤向队友");breakUntil=now+.45f;return;
+            }
+        }
         if(rally && plan.target && plan.target.Alive && game.CanDamage(u,plan.target) && Range(plan.target)<21 &&
             (gate || plan.target.kind==Kind.Barracks && (!hero || friends>=1 || p.Level>=8))) {
             Fight(plan.target,plan.target.kind==Kind.Crystal ? "拆水晶" : gate ? "破高地" : "拆兵营");return;
+        }
+        if(recover && !gate && !tower && !hero && (!rally || Dist(pos,plan.point)>32)){
+            if(creep && Range(creep)<9 && !LanerNearby(creep)){
+                rotateUntil=0;Fight(creep,last ? "补刀" : "补发育");return;
+            }
+            if(Jungle()){rotateUntil=0;return;}
         }
         if(rally && Dist(pos,plan.point)>18 && (!hero || Range(hero)>6) && !(creep && Range(creep)<6 && creep.lane==plan.lane)) {
             if(state!="集结" && state!="回防")rotations++;
@@ -288,7 +389,9 @@ internal sealed partial class LegionBrain {
             breakUntil=now+2;breakReady=now+6;
             Walk(Vector3.MoveTowards(pos,u.spawn,9),"拉开");return;
         }
-        if(building && (building.kind==Kind.Crystal || building.kind==Kind.Barracks && (friends>0 || !hero) ||
+        bool peel=Tier>0 && hero && enemies>=2 && Range(hero)<u.range+2 &&
+            (role==3 || hp<.65f || hero.stunUntil>now || hero.rootUntil>now);
+        if(!peel && building && (building.kind==Kind.Crystal || building.kind==Kind.Barracks && (friends>0 || !hero) ||
             building.kind==Kind.Tower && (covered || commit) && (plan.group || !hero)) && structure<13) {
             Fight(building,building.kind==Kind.Crystal ? "拆水晶" : building.kind==Kind.Tower ? "推塔" : "拆兵营");return;
         }
@@ -301,12 +404,7 @@ internal sealed partial class LegionBrain {
         if(!home && VisionPlay(hero,wave && game.Sight.Bag(actor).removing==null || tower || gate || rally && Dist(pos,plan.point)>15 || (last || exchange) && role<3,friends,enemies))return;
         if(wave) {
             rotateUntil=until=0;
-            if(carry && (last || creep.health<=u.damage*2)) {
-                if(Range(creep)>game.progression.Data.experienceRadius*.8f)
-                    Walk(Vector3.MoveTowards(creep.transform.position,pos,game.progression.Data.experienceRadius*.55f),"护线");
-                else {actor.Stop();state="让兵";}
-                yields++;return;
-            }
+            if(YieldToLaner(creep)){GuardWave(creep);return;}
             if(last)finishes++;
             Fight(creep,last ? "补刀" : "护线");return;
         }
@@ -319,14 +417,15 @@ internal sealed partial class LegionBrain {
             if(Tier>0 && Kite(hero,friends,enemies))return;
             if(friends>0 && enemies>=2)groups++;
             if(shared)focus++;
-            if(!last || shared || hero.health<hero.maxHealth*.4f || role==3) {Fight(hero,shared ? "集火" : "交战");return;}
+            if(!last || shared || peel || enemies>=2 && friends>0 || hero.health<hero.maxHealth*.4f || role==3) {Fight(hero,shared ? "集火" : "交战");return;}
         }
         if((covered || commit) && building && structure<=u.range+3) {Fight(building,"推塔");return;}
         if(!rally && !exchange && !hero && RiverObjective())return;
         if(!rally && role==4 && (camp!=null && camp.target==u || match.Age<85) && Jungle())return;
-        if(role==3 && carry && creep && (last || creep.health<=u.damage*2)) {
-            if(actor.AttackTarget==creep)actor.Stop();
-            yields++;creep=null;last=false;
+        if(role==3 && YieldToLaner(creep)){
+            if(actor.AttackTarget && actor.AttackTarget.kind==Kind.Minion)actor.Stop();
+            if(!rally && Rotate())return;
+            GuardWave(creep);return;
         }
         if(last) {finishes++;Fight(creep,"补刀");return;}
         if(!rally && !exchange && !hero && !creep && Search())return;
