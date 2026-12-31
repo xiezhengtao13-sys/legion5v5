@@ -213,8 +213,9 @@ window.recordMatch({menu:true});assert(el("reportOpen").hidden);assert(!el("repo
 record(0,1,{natural:true,rounds:0,wins:0,cs:0,casts:0,groupTicks:0});
 record(600,2,{natural:true,rounds:1,wins:1,cs:15,casts:43,groupTicks:90});
 record(1200,3,{natural:true,rounds:2,wins:1,cs:39,casts:81,groupTicks:170});
-record(1800,4,{natural:true,rounds:2,wins:1,cs:60,casts:97,groupTicks:250});
+record(1800,4,{natural:true,rounds:2,wins:1,cs:60,casts:97,groupTicks:250,focusTicks:34,ccDeferrals:19,fx:22});
 el("reportOpen").onclick();
 assert.match(el("reportSummary").textContent,/已结束 2 局.*蓝方胜 1.*补兵 60.*施法 97.*团战决策 250/);
+assert.match(el("reportSummary").textContent,/集火决策 34.*控制延后 19.*采样帧 176.*活动特效采样峰值 22.*高负载窗口 1/);
 assert.match(el("reportEvents").textContent,/第 1 局结束，蓝方胜.*第 2 局结束，红方胜/);
 console.log("Passed: consecutive natural 5v5 matches report both winners and cumulative activity");

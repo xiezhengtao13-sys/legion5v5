@@ -134,6 +134,15 @@ public sealed partial class TeamVision {
         }
         for(int k=0;k<2;k++)Buffer.BlockCopy(fixedLight[k],0,light[k],0,light[k].Length);
     }
+    static readonly Color32[] fogPalette=FogPalette();
+    static Color32[] FogPalette(){
+        var palette=new Color32[512];
+        for(int i=0;i<256;i++){
+            palette[i]=new Color32(17,19,17,(byte)((255-i)*140/255));
+            palette[i+256]=new Color32(4,29,37,(byte)((255-i)*165/255));
+        }
+        return palette;
+    }
     float uploadAt;
     public void Update(bool force=false) {
         if(!force && Time.time<refresh)return;
@@ -156,12 +165,16 @@ public sealed partial class TeamVision {
         bool trace=game.Legion.developer && game.Legion.trace;
 #if UNITY_WEBGL
         // Sight, detection and AI stay at 10 Hz. Only defer the cosmetic GPU copy.
-        if(!force && !trace && WebPilot.Economy && Time.time<uploadAt)return;
-        uploadAt=Time.time+(WebPilot.Saver ? .285f : .19f);
+        bool crowded=!WebPilot.Economy && game.effects && game.effects.ActiveCount>=18;
+        if(!force && !trace && (WebPilot.Economy || crowded) && Time.time<uploadAt)return;
+        uploadAt=Time.time+(WebPilot.Saver ? .285f : WebPilot.Economy ? .19f : crowded ? .15f : 0);
 #endif
         int source=Cell(game.Player.transform.position);
         int width=texture.width,stride=Size/width;
-        for(int j=0;j<pixels.Length;j++) {
+        if(!trace && stride==1){
+            var mask=light[0];
+            for(int j=0;j<pixels.Length;j++)pixels[j]=fogPalette[mask[j]+(patches[j]!=0 ? 256 : 0)];
+        }else for(int j=0;j<pixels.Length;j++) {
             int i=stride==1 ? j : ((j/width)*Size+j%width)*stride;
             byte alpha=(byte)((255-light[0][i])*(patches[i]>0 ? 165 : 140)/255);
             if(trace && cell[i]>=0 && source>=0 && Mathf.Abs(cell[i]%200-source%200)<=12 && Mathf.Abs(cell[i]/200-source/200)<=12) {

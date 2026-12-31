@@ -120,7 +120,11 @@ public sealed partial class HeroActor : MonoBehaviour,IHeroCommands
             }
         }
         Combat.ResolveWindup(Unit);
-        if(!Unit.WindingUp && Time.time>=Unit.motionUntil) Unit.Pose(Navigable && Agent.velocity.sqrMagnitude>.03f ? "run" : "stand",true);
+        if(!Unit.WindingUp && Time.time>=Unit.motionUntil){
+            bool moving=Navigable && !Agent.isStopped && (Agent.velocity.sqrMagnitude>.03f ||
+                Agent.hasPath && Agent.remainingDistance>Agent.stoppingDistance+.05f);
+            Unit.Pose(moving ? "run" : "stand",true);
+        }
     }
     public void OnDeath() { Deaths++;Stop();if(Progression!=null) Progression.OnDeath();if(Skills!=null) Skills.OnDeath();Combat.ClearProjectiles(Unit); }
     public void OnRevive() {

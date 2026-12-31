@@ -9,8 +9,8 @@ using static LegionMatch;
 internal sealed partial class LegionBrain {
     internal readonly Dictionary<string,int> branches=new Dictionary<string,int>();
     internal int forecasts,yields,kites,rescues,epicKills,escapes;
-    float hurtAt,kiteReady,rotationCheck,avoidUntil;
-    int hits,avoidCamp=-1;
+    float hurtAt,kiteReady,rotationCheck;
+    int hits;
     HeroActor rescue;
     float Danger=>profile.danger>0 ? profile.danger : u.range>=5 ? 5 : 3;
 

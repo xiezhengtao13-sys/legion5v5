@@ -22,8 +22,10 @@ public sealed class DemoEffects : MonoBehaviour
         get { int n=0;foreach(var item in instances)if(item.root && item.root.activeSelf)n++;return n; }
     }
     internal TeamVision sight;
-    class Instance { public CombatUnit attached; public bool? hidden; public Renderer[] fogParts; public GameObject root,visual; public float expires; }
+    class Instance { public int revision;public CombatUnit attached; public bool? hidden; public Renderer[] fogParts; public GameObject root,visual; public float expires; }
     readonly List<ParticleSystem> emitters=new List<ParticleSystem>(16);
+    readonly List<TrailRenderer> trails=new List<TrailRenderer>(8);
+    readonly List<Animation> animations=new List<Animation>(8);
     readonly List<Transform> anchors=new List<Transform>(128);
     readonly List<Instance> instances=new List<Instance>();
     public GameObject Play(Spec spec,Vector3 position,Quaternion rotation,Transform anchor=null,float duration=-1,bool sustain=false)
@@ -51,6 +53,11 @@ public sealed class DemoEffects : MonoBehaviour
         foreach(var system in emitters) {
             var main=system.main;main.stopAction=ParticleSystemStopAction.None;
 #if UNITY_WEBGL
+            if(!WebPilot.Economy && !sustain && instances.Count>=18 && main.maxParticles>80){
+                main.maxParticles=Mathf.Clamp(main.maxParticles*3/4,64,140);
+                var emissionBudget=system.emission;
+                emissionBudget.rateOverTimeMultiplier*=.78f;
+            }
             if(WebPilot.Economy && main.maxParticles>24) {
                 bool heavy=WebPilot.Saver || instances.Count>=12;
                 main.maxParticles=heavy ? Mathf.Clamp(main.maxParticles/2,12,40) : Mathf.Clamp(main.maxParticles*2/3,24,80);
@@ -67,19 +74,18 @@ public sealed class DemoEffects : MonoBehaviour
             system.Play(false);
         }
         emitters.Clear();
-        foreach(var trail in visual.GetComponentsInChildren<TrailRenderer>(true)) { trail.autodestruct=false;trail.Clear();trail.emitting=true; }
-        foreach(var animation in visual.GetComponentsInChildren<Animation>(true)) if(animation.clip!=null) animation.Play(animation.clip.name);
+        visual.GetComponentsInChildren<TrailRenderer>(true,trails);
+        foreach(var trail in trails) { trail.autodestruct=false;trail.Clear();trail.emitting=true; }
+        trails.Clear();
+        visual.GetComponentsInChildren<Animation>(true,animations);
+        foreach(var animation in animations)if(animation.clip!=null)animation.Play(animation.clip.name);
+        animations.Clear();
         instances.Add(new Instance { attached=attached,fogParts=sight!=null && !Application.isBatchMode ? visual.GetComponentsInChildren<Renderer>(true) : null,root=root,visual=visual,expires=Time.time+(duration<0 ? spec.duration : duration) });Spawned++;return root;
     }
     public GameObject OnUnit(Spec spec,CombatUnit unit,float duration=-1,bool sustain=false)
     {
         if(spec==null || unit==null || !unit.Alive) return null;
-        Transform anchor=unit.visual.transform;
-        if(!string.IsNullOrEmpty(spec.bone)){
-            unit.visual.GetComponentsInChildren<Transform>(true,anchors);
-            foreach(var t in anchors)if(t.name==spec.bone){anchor=t;break;}
-            anchors.Clear();
-        }
+        Transform anchor=unit.FindMount(spec.bone,anchors);
         return Play(spec,anchor.position,unit.transform.rotation,anchor,duration,sustain);
     }
     public GameObject Projectile(Spec spec,Vector3 position,Quaternion rotation,bool tower)
@@ -92,9 +98,9 @@ public sealed class DemoEffects : MonoBehaviour
     public void Impact(Spec spec,CombatUnit unit) {
 #if UNITY_WEBGL
         if(!spec?.prefab || !unit)return;
-        if(WebPilot.Economy && WebPilot.View) {
+        if(WebPilot.View) {
             if(impactFrame!=Time.frameCount){impactFrame=Time.frameCount;impactsThisFrame=0;}
-            if(unit.kind!=CombatUnit.Kind.Hero && impactsThisFrame>=(WebPilot.Saver ? 2 : 5))return;
+            if(unit.kind!=CombatUnit.Kind.Hero && impactsThisFrame>=(WebPilot.Saver ? 2 : WebPilot.Economy ? 5 : 9))return;
             if(unit.team!=0 && sight!=null && !sight.Visible(0,unit))return;
             var v=WebPilot.View.WorldToViewportPoint(unit.transform.position);
             if(v.z<=0 || v.x<-.18f || v.y<-.22f || v.x>1.18f || v.y>1.22f)return;
@@ -113,7 +119,9 @@ public sealed class DemoEffects : MonoBehaviour
                 item.visual.transform.localPosition=Vector3.zero;
                 if(item.fogParts!=null && sight!=null) {
                     bool hide=!sight.Lit(0,item.root.transform.position) || (item.attached && !sight.Visible(0,item.attached));
-                    if(item.hidden==hide && !item.attached)continue;
+                    int revision=item.attached ? item.attached.RenderRevision : 0;
+                    if(item.hidden==hide && item.revision==revision)continue;
+                    item.revision=revision;
                     item.hidden=hide;
                     foreach(var r in item.fogParts)if(r)r.forceRenderingOff=hide;
                 }

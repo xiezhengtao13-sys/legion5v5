@@ -29,7 +29,8 @@
     if(s.natural){
       if((run.rounds??0)<s.rounds)event("第 "+s.rounds+" 局结束，"+(s.wins>(run.wins??0)?"蓝方":"红方")+"胜");
       run.rounds=s.rounds;run.wins=s.wins;
-      run.summary=" · 已结束 "+s.rounds+" 局 · 蓝方胜 "+s.wins+" · 测试英雄补兵 "+s.cs+" / 施法 "+s.casts+" / 团战决策 "+s.groupTicks;
+      run.summary=" · 已结束 "+s.rounds+" 局 · 蓝方胜 "+s.wins+" · 测试英雄补兵 "+s.cs+" / 施法 "+s.casts+" / 团战决策 "+s.groupTicks+
+        " · 困难 AI 集火决策 "+(s.focusTicks||0)+" / 控制延后 "+(s.ccDeferrals||0);
     }
     if(s.paused!==run.paused){
       if(s.paused){
@@ -40,6 +41,10 @@
     const now=performance.now();
     if(s.playing&&s.sample!==run.last&&s.frames>0&&!document.hidden){
       run.last=s.sample;
+      run.frames=(run.frames||0)+s.frames;
+      run.busy=(run.busy||0)+(s.fx>=18 ? 1 : 0);
+      run.maxFx=Math.max(run.maxFx||0,s.fx||0);
+      run.stalls=(run.stalls||0)+s.stalls;
       const wasm=Math.round(heap/1048576),m=Math.min(run.limit/60-1,Math.floor(s.elapsed/60));
       const row=run.minutes[m]??={minute:m+1,min:Infinity,p95:0,worst:0,stalls:0,heap:0,managed:0,hits:0};
       row.min=Math.min(row.min,s.fps);row.p95=Math.max(row.p95,s.p95);
@@ -68,7 +73,8 @@
       body.append(tr);
     }
     el("reportSummary").textContent="对局 "+seconds(run.elapsed)+" · 实际 "+seconds(run.duration)+" · 命中 "+run.hits+
-      " · 暂停 "+run.pauses+" 次 · "+run.rows.length+" 个采样窗口 · 堆峰值 "+run.maxHeap+" MiB · 托管峰值 "+run.maxManaged+" MiB"+(run.summary||"");
+      " · 暂停 "+run.pauses+" 次 · "+run.rows.length+" 个采样窗口 · 堆峰值 "+run.maxHeap+" MiB · 托管峰值 "+run.maxManaged+" MiB"+(run.summary||"")+
+      " · 采样帧 "+(run.frames||0)+" / 慢帧 "+(run.stalls||0)+" · 活动特效采样峰值 "+(run.maxFx||0)+" / 高负载窗口 "+(run.busy||0);
     el("reportEvents").textContent=(run.events.join("  /  ")||"无中途暂停")+"。第 10 行为对局第 9–10 分钟，时间单位 ms，内存单位 MiB。";
     dialog.showModal();
   };

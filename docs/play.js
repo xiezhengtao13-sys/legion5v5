@@ -227,7 +227,7 @@ canvas.addEventListener("keydown",e=>{
   if(["Tab","Space","F9","F10","KeyA","KeyC","KeyS","KeyP","KeyY","KeyU"].includes(e.code) && !e.metaKey && !e.ctrlKey && !e.altKey||e.ctrlKey&&["KeyQ","KeyW","KeyE"].includes(e.code))e.preventDefault();
 });
 async function init(){
-  const info=await fetch("build.json?v=10",{cache:"no-cache"});
+  const info=await fetch("build.json?v=11",{cache:"no-cache"});
   if(!info.ok)throw Error("无法获取游戏版本");
   build=await info.json();
   if(build.format!==4)throw Error("版本正在更新");
@@ -355,7 +355,7 @@ async function start(){
         return {parsedBody};
       },
       streamingAssetsUrl:"StreamingAssets",
-      productName:"Legion5v5",companyName:"Legion",productVersion:"0.10.0",
+      productName:"Legion5v5",companyName:"Legion",productVersion:"0.11.0",
       matchWebGLToCanvasSize:false,devicePixelRatio:1,
       showBanner:(text,kind)=>{if(kind==="error")fail(Error("游戏启动异常")); console.warn(text)}
     },p=>{

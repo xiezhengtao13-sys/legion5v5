@@ -95,10 +95,17 @@ public sealed partial class CombatUnit : MonoBehaviour
         if(actor && actor.Skills) name=actor.Skills.PoseAlias(name);
         if(animationPlayer==null)return false;
         if(motion==name && !restart) return true;
-        if(animationPlayer[name]==null)return false;
-        animationPlayer[name].wrapMode=loop ? WrapMode.Loop : WrapMode.ClampForever;
-        if(restart) animationPlayer[name].time=0;
-        animationPlayer.CrossFade(name,.08f); motion=name; return true;
+        var state=animationPlayer[name];
+        if(state==null)return false;
+        state.wrapMode=loop ? WrapMode.Loop : WrapMode.ClampForever;
+        if(restart)state.time=0;
+        float fade=.08f;
+        if(actor){
+            if(name=="run")fade=.055f;
+            else if(name=="stand")fade=.10f;
+            else if(restart)fade=Mathf.Clamp(interval*.065f,.025f,.065f);
+        }
+        animationPlayer.CrossFade(name,fade);motion=name;return true;
     }
 
     public bool ReceiveDamage(CombatUnit source,float amount,int damageType=0,bool basic=false,bool skill=false,string skillId=null,int cast=0,bool periodic=false,bool critical=false)
@@ -151,6 +158,21 @@ public sealed partial class CombatUnit : MonoBehaviour
 
     readonly System.Collections.Generic.List<Renderer> fogParts=new System.Collections.Generic.List<Renderer>();
     bool fogHidden,partsDirty=true;
+    internal int RenderRevision {get;private set;}
+    GameObject rigRoot;
+    System.Collections.Generic.Dictionary<string,Transform> mounts;
+    internal Transform FindMount(string key,System.Collections.Generic.List<Transform> scratch){
+        if(rigRoot!=visual){rigRoot=visual;mounts?.Clear();}
+        if(string.IsNullOrEmpty(key))return visual.transform;
+        if(mounts==null)mounts=new System.Collections.Generic.Dictionary<string,Transform>();
+        if(mounts.TryGetValue(key,out var bone) && bone && bone.IsChildOf(visual.transform))return bone;
+        visual.GetComponentsInChildren<Transform>(true,scratch);
+        foreach(var item in scratch){
+            if(item.name!=key)continue;
+            mounts[key]=item;scratch.Clear();return item;
+        }
+        scratch.Clear();return visual.transform;
+    }
     GameObject lastVisual;
     LineRenderer tinted;int lastTint=-1;
     public void DirtyRenderers(){partsDirty=true;}
@@ -164,6 +186,7 @@ public sealed partial class CombatUnit : MonoBehaviour
                     GetComponentsInChildren<Renderer>(true,fogParts);
                     partsDirty=false;lastVisual=visual;
                 }
+                RenderRevision++;
                 foreach(var r in fogParts)if(r)r.forceRenderingOff=hide;
                 if(ring)ring.forceRenderingOff=hide;
             }

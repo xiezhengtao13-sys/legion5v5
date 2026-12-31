@@ -25,7 +25,7 @@ public sealed class WebPilot : MonoBehaviour {
     bool aiming;
     bool pendingTrial,trial,natural;
     LegionBrain testPlayer;
-    int completedHits,completedGames,blueWins,completedCS,completedCasts,completedGroups;
+    int completedHits,completedGames,blueWins,completedCS,completedCasts,completedGroups,totalFocus,totalControl;
     float matchStart;
     void Pilot(){
         var m=game.Legion;
@@ -69,7 +69,7 @@ public sealed class WebPilot : MonoBehaviour {
             pendingTrial=false;
             if(game.Heroes.Count!=10)return;
             trial=true;trialStart=regroupAt=Time.time;
-            completedHits=completedGames=blueWins=completedCS=completedCasts=completedGroups=0;
+            completedHits=completedGames=blueWins=completedCS=completedCasts=completedGroups=totalFocus=totalControl=0;
             if(natural)Pilot();
             else foreach(var u in game.structures.Units)if(u.kind==Kind.Crystal)u.health=u.maxHealth=100000000;
         }
@@ -78,6 +78,7 @@ public sealed class WebPilot : MonoBehaviour {
             if(game.structures.MatchEnded){
                 completedHits+=game.HitsDelivered;completedGames++;
                 completedCS+=game.Legion.playerCS;completedCasts+=game.skills.Casts;completedGroups+=testPlayer.groups;
+                totalFocus+=game.Legion.assistsOnFocus;totalControl+=game.Legion.controlDelays;
                 if(game.structures.Winner==0)blueWins++;
                 game.ResetRound();Pilot();
             }
@@ -105,7 +106,7 @@ public sealed class WebPilot : MonoBehaviour {
         public bool battle,menu,alive,aiming,valid,playing;
         public int fps,slow,p95,stalls,units,fx,shots,managed,castCount,slot,points,meters;
         public string why,loading,pauseReason;
-        public int sample,collections,rounds,wins,cs,casts,groupTicks;
+        public int sample,collections,rounds,wins,cs,casts,groupTicks,focusTicks,ccDeferrals;
         public bool natural;
         public bool paused,checking,legion;
         public int selected,reviewed,failed,elapsed,trialSeconds,hits,frames;
@@ -354,6 +355,8 @@ public sealed class WebPilot : MonoBehaviour {
             frame.rounds=completedGames;frame.wins=blueWins;
             frame.cs=completedCS+game.Legion.playerCS;frame.casts=completedCasts+game.skills.Casts;
             frame.groupTicks=completedGroups+testPlayer.groups;
+            frame.focusTicks=totalFocus+game.Legion.assistsOnFocus;
+            frame.ccDeferrals=totalControl+game.Legion.controlDelays;
         }
         if(trial && frame.elapsed>=trialLength && !game.Paused){trial=false;testPlayer=null;game.Pause(true,"complete");}
         frame.playing=playing;frame.menu=menu;frame.battle=battle;frame.alive=battle && game.Player.Alive;

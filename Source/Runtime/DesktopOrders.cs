@@ -24,16 +24,58 @@ public sealed partial class CombatDemo {
         }
         GUI.color=old;
     }
-    // Snapshot the cursor on key-down. Only one short-lived intent may be pending.
-    enum InputOrder { None, Move, Attack, Cast, Advance }
+    // One queued cast plus one follow-up order. A newer cast supersedes an older one.
+    enum InputOrder { None, Move, Attack, Advance }
     InputOrder waiting;
-    float expires,dragAt,windStarted,bountyUntil;
-    bool dragging;
-    Vector3 queuedPoint;
-    CombatUnit queuedTarget,finisher;
-    int queuedSlot;
-    void DropInput(){waiting=InputOrder.None;queuedTarget=null;dragging=false;}
+    float expires,dragAt,windStarted,bountyUntil,castExpiry,heldSince,kiteScan,kitePath;
+    bool dragging,holdA;
+    Vector3 queuedPoint,castPoint,kiteDestination;
+    CombatUnit queuedTarget,finisher,castTarget;
+    int queuedSlot=-1;
+    internal bool Striding=>holdA && Time.time-heldSince>=.16f;
+    internal int BufferedSkill=>queuedSlot;
+    void DropInput(){
+        waiting=InputOrder.None;queuedSlot=-1;queuedTarget=castTarget=null;
+        dragging=holdA=false;
+    }
     void ClearOrders(){DropInput();attackWalking=false;finisher=null;}
+    void StartStride(Vector3 point){
+        GroundOrder(point,Pick(Input.mousePosition),true);
+        holdA=true;heldSince=Time.time;kiteScan=kitePath=0;
+    }
+    void TickStride(bool field){
+        if(!holdA)return;
+        if(!Input.GetKey(KeyCode.A) || !Player.Alive || !skills || Player.actor.Travelling ||
+           skills.ArmedSlot>=0 || Player.actor.TravelAim>0 || Sight!=null && Sight.armed ||
+           progression && progression.ShopOpen){holdA=false;return;}
+        if(!Striding || !field || queuedSlot>=0 || waiting!=InputOrder.None || Player.WindingUp ||
+           !skills.AutoAllowed || Time.time<Player.tauntUntil || Time.time<kiteScan)return;
+        if(!selection.rig.ProjectGround(Input.mousePosition,demo.spawn.y,out var point))return;
+        attackWalking=false;
+        var actor=Player.actor;
+        float now=Time.time;
+        // A held command never chases an enemy outside basic attack range.
+        if(now>=Player.nextAttackAt && now>=Player.disarmUntil){
+            var best=AttackCandidate(point);
+            if(best){
+                if(actor.AttackTarget!=best)Attack(best);
+                kiteScan=now+.025f;return;
+            }
+        }
+        kiteScan=Mathf.Min(now+.055f,Mathf.Max(now+.012f,Player.nextAttackAt));
+        if(!actor.Navigable || Player.MovementLocked)return;
+        if(LegionMatch.Dist(Player.transform.position,point)<.42f){
+            if(actor.AttackTarget || actor.Agent.hasPath)actor.Stop();
+            return;
+        }
+        if(actor.AttackTarget || now>=kitePath && (!actor.Agent.hasPath || LegionMatch.Dist(point,kiteDestination)>.36f)){
+            kitePath=now+.08f;
+            if(actor.MoveTo(point)){
+                kiteDestination=point;
+                if(Time.unscaledTime>=orderUntil-.19f)MarkOrder(point,false);
+            }
+        }
+    }
     void FinishSingleAttack(){
         if(!finisher)return;
         if(AttackTarget!=finisher){finisher=null;return;}
@@ -44,23 +86,22 @@ public sealed partial class CombatDemo {
     }
     bool CanQueue()=>Player.Alive && !Player.AttackLocked && Time.time>=Player.tauntUntil &&
         skills && !skills.Channeling && !skills.Spinning && !Player.actor.Travelling;
-    void Queue(InputOrder kind,Vector3 point,CombatUnit target=null,int slot=-1){
-        waiting=kind;queuedPoint=point;queuedTarget=target;queuedSlot=slot;
-        expires=Time.time+(kind==InputOrder.Cast ? .18f : .28f);
-    }
     void DesktopCast(int slot){
-        DropInput();
         if(!selection.rig.ProjectGround(Input.mousePosition,demo.spawn.y,out var point)){Notify("请指向战场");return;}
         var target=Pick(Input.mousePosition);
-        if(CanQueue() && skills.Remaining(slot)<=.16f && (skills.Busy || skills.Dashing || skills.Remaining(slot)>0)){
-            Queue(InputOrder.Cast,point,target,slot);skills.CancelAim();return;
+        if(CanQueue() && skills.Remaining(slot)<=.22f && (skills.Busy || skills.Dashing || skills.Remaining(slot)>0)){
+            DropInput();queuedSlot=slot;castPoint=point;castTarget=target;
+            castExpiry=Time.time+.28f;skills.CancelAim();feedbackUntil=0;return;
         }
-        if(Player.actor.Cast(slot,point,target))ClearOrders();else Notify(skills.Message);
+        if(Player.actor.Cast(slot,point,target)){ClearOrders();feedbackUntil=0;}
+        else Notify(skills.Message);
     }
     void GroundOrder(Vector3 point,CombatUnit target,bool advance){
         waiting=InputOrder.None;
-        if(CanQueue() && (skills.Busy || skills.Dashing)){
-            Queue(advance ? InputOrder.Advance : target ? InputOrder.Attack : InputOrder.Move,point,target);return;
+        bool lateMove=!advance && !target && Player.WindingUp && Player.strikeAt-Time.time<=.075f;
+        if(CanQueue() && (queuedSlot>=0 || skills.Busy || skills.Dashing || lateMove)){
+            waiting=advance ? InputOrder.Advance : target ? InputOrder.Attack : InputOrder.Move;
+            queuedPoint=point;queuedTarget=target;expires=Time.time+.48f;return;
         }
         finisher=null;
         if(advance)AttackMove(point,target);
@@ -68,15 +109,27 @@ public sealed partial class CombatDemo {
         else Move(point);
     }
     void FlushOrder(){
-        if(waiting==InputOrder.None)return;
-        if(Time.time>expires || !CanQueue() || skills.ArmedSlot>=0 || Player.actor.TravelAim>0 ||
-           Sight!=null && Sight.armed || progression && progression.ShopOpen){waiting=InputOrder.None;return;}
-        if(skills.Busy || skills.Dashing || waiting==InputOrder.Cast && skills.Remaining(queuedSlot)>0)return;
+        if(waiting==InputOrder.None && queuedSlot<0)return;
+        if(!CanQueue() || skills.ArmedSlot>=0 || Player.actor.TravelAim>0 ||
+           Sight!=null && Sight.armed || progression && progression.ShopOpen){DropInput();return;}
+        if(queuedSlot>=0 && Time.time>castExpiry){queuedSlot=-1;castTarget=null;Notify("连招窗口已过");}
+        if(Time.time>expires)waiting=InputOrder.None;
+        if(skills.Busy || skills.Dashing)return;
+        if(queuedSlot>=0){
+            if(skills.Remaining(queuedSlot)>0)return;
+            int slot=queuedSlot;queuedSlot=-1;
+            var target=castTarget;castTarget=null;
+            if(!object.ReferenceEquals(target,null) && (!target || !target.Alive || !Seen(Player.team,target)))
+                Notify("目标已丢失");
+            else if(Player.actor.Cast(slot,castPoint,target)){
+                attackWalking=false;finisher=null;feedbackUntil=0;
+                if(waiting!=InputOrder.None)expires=Time.time+.48f;
+                return;
+            }else Notify(skills.Message);
+        }
+        if(waiting==InputOrder.None || Player.WindingUp && waiting==InputOrder.Move && Player.strikeAt-Time.time<=.075f)return;
         var kind=waiting;waiting=InputOrder.None;
-        if(kind==InputOrder.Cast){
-            if(!object.ReferenceEquals(queuedTarget,null) && (!queuedTarget || !queuedTarget.Alive || !Seen(Player.team,queuedTarget)))return;
-            if(Player.actor.Cast(queuedSlot,queuedPoint,queuedTarget))ClearOrders();else Notify(skills.Message);
-        }else if(kind!=InputOrder.Attack || queuedTarget && queuedTarget.Alive)
+        if(kind!=InputOrder.Attack || queuedTarget && queuedTarget.Alive)
             GroundOrder(queuedPoint,queuedTarget,kind==InputOrder.Advance);
         queuedTarget=null;
     }

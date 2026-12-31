@@ -100,7 +100,7 @@ public sealed partial class LegionMatch {
         }
     }
     public void Clear() {
-        game.World.Died-=Death;tracks.Clear();bots.Clear();pinned=false;playerCS=playerKills=kills[0]=kills[1]=0;
+        ResetFocus();game.World.Died-=Death;tracks.Clear();bots.Clear();pinned=false;playerCS=playerKills=kills[0]=kills[1]=0;
     }
     void Death(CombatUnit victim,CombatUnit source) {
         if(!source || source.team==victim.team || source.team>1 || victim.IsProjection) return;
@@ -199,7 +199,7 @@ public sealed partial class LegionMatch {
     }
     public void Tick() {
         if(!Enabled || bots.Count==0)return;
-        Observe();Plan(0,Age);Plan(1,Age);foreach(var b in bots)b.Tick();
+        Observe();Plan(0,Age);Plan(1,Age);SelectFocus();foreach(var b in bots)b.Tick();
     }
     public void Toggle() { pinned=!pinned; }
     public void Draw() {

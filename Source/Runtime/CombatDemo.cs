@@ -186,7 +186,14 @@ public sealed partial class CombatDemo : MonoBehaviour
     public bool Move(Vector3 position) {
         attackWalking=false;
         bool accepted=Player!=null && Player.actor!=null && Player.actor.MoveTo(position);
-        if(accepted)MarkOrder(position,false);else Notify("无法到达该位置");
+        if(accepted) MarkOrder(position,false);
+        else if(Player==null || !Player.Alive) Notify("等待复活");
+        else if(Player.MovementLocked || Time.time<Player.tauntUntil) {
+            Notify("受控中，暂时无法移动");
+            feedbackUntil=Time.unscaledTime+.32f;
+        }
+        else if(skills && !skills.MovementAllowed) Notify("技能施放中，暂时无法移动");
+        else Notify("无法到达该位置");
         Status=accepted ? "正在移动。" : "点击位置不可达或当前状态不能移动。";return accepted;
     }
     public HeroActor SpawnHero(MapLoadoutSelection.Loadout loadout,int team,Vector3 position,string label) {
@@ -324,9 +331,10 @@ public sealed partial class CombatDemo : MonoBehaviour
             }
             bool eyeClick=Sight!=null && Sight.InputEyes(onMap);
             if(!eyeClick && !onMap && skills!=null && skills.ArmedSlot>=0 && Input.GetMouseButtonDown(0) && !skills.PointerOverHud(Input.mousePosition)) DesktopCast(skills.ArmedSlot);
+            if(Input.GetMouseButtonDown(1))holdA=false;
             bool field=!eyeClick && !onMap && (!skills || !skills.PointerOverHud(Input.mousePosition));
             if(field && Input.GetKeyDown(KeyCode.A) && skills && skills.ArmedSlot<0 && traveler.TravelAim==0 &&
-                selection.rig.ProjectGround(Input.mousePosition,demo.spawn.y,out var attackPoint))GroundOrder(attackPoint,Pick(Input.mousePosition),true);
+                selection.rig.ProjectGround(Input.mousePosition,demo.spawn.y,out var attackPoint))StartStride(attackPoint);
             if(field && Input.GetKeyDown(KeyCode.C) && Player.Alive && skills && skills.ArmedSlot<0 && traveler.TravelAim==0 &&
                selection.rig.ProjectGround(Input.mousePosition,demo.spawn.y,out var lastPoint))LastHit(lastPoint);
             if(field && Input.GetMouseButtonDown(1)) {
@@ -374,7 +382,10 @@ public sealed partial class CombatDemo : MonoBehaviour
             }
         }
         if(structures!=null && structures.MatchEnded) { ClearProjectiles();return; }
-        if(!automated){FlushOrder();FinishSingleAttack();}
+        if(!automated){
+            FlushOrder();FinishSingleAttack();
+            if(holdA)TickStride(skills && !skills.PointerOverHud(Input.mousePosition));
+        }
         if(attackWalking)TickAttackMove();
         Legion?.Tick();
         activeHeroes.Clear();activeHeroes.AddRange(Heroes);
@@ -406,7 +417,10 @@ public sealed partial class CombatDemo : MonoBehaviour
     }
     public void TryWindup(CombatUnit unit,CombatUnit target)
     {
-        if(unit==null || target==null || Time.time<unit.disarmUntil || !unit.Alive || !target.Alive || !CanDamage(unit,target) || !InRange(unit,target) || unit.WindingUp || unit.AttackLocked || !Seen(unit.team,target) || unit.actor!=null && unit.actor.Skills!=null && !unit.actor.Skills.AutoAllowed || Time.time<unit.nextAttackAt || Time.time<unit.motionUntil) return;
+        if(unit==null || target==null || unit.WindingUp || Time.time<unit.nextAttackAt || Time.time<unit.motionUntil ||
+            Time.time<unit.disarmUntil || unit.AttackLocked || !unit.Alive || !target.Alive ||
+            unit.actor && unit.actor.Skills && !unit.actor.Skills.AutoAllowed ||
+            !CanDamage(unit,target) || !Seen(unit.team,target) || !InRange(unit,target))return;
         Vector3 delta=target.transform.position-unit.transform.position; delta.y=0;
         if(delta.sqrMagnitude>.001f && (unit.actor!=null || unit.player || unit.kind==CombatUnit.Kind.Minion || unit.kind==CombatUnit.Kind.Monster || structures==null)) unit.transform.rotation=Quaternion.LookRotation(delta);
         string clip=unit.kind==CombatUnit.Kind.Minion || unit.kind==CombatUnit.Kind.Monster ? "attack1" : unit.shots%2==0 ? "attack1_1" : "attack1_2";
@@ -416,10 +430,15 @@ public sealed partial class CombatDemo : MonoBehaviour
         Sight?.Expose(unit);
         if(unit==Player)windStarted=Time.time;
         unit.pendingTarget=target; unit.strikeAt=Time.time+rules.windup; unit.nextAttackAt=Time.time+unit.interval/unit.GearAttackRate;
-        unit.motionUntil=Time.time+(tower ? rules.windup : unit.animationPlayer.GetClip(clip).length);
+        var anim=tower ? null : unit.animationPlayer[clip];
+        float length=tower ? rules.windup : anim.length;
+        unit.motionUntil=Time.time+length;
         if(unit.stats!=null) {
             float windup=Mathf.Min(rules.windup,unit.interval*.35f);unit.strikeAt=Time.time+windup;
-            if(!tower) { float speed=Mathf.Max(1,unit.animationPlayer.GetClip(clip).length/unit.interval);unit.animationPlayer[clip].speed=speed;unit.motionUntil=Time.time+Mathf.Min(unit.interval,unit.animationPlayer.GetClip(clip).length/speed); }
+            if(!tower){
+                anim.speed=Mathf.Max(1,length/Mathf.Max(.01f,unit.interval));
+                unit.motionUntil=Time.time+Mathf.Min(unit.interval,length/anim.speed);
+            }
             if(unit.attackKey>0) unit.strikeAt=Time.time+(unit.motionUntil-Time.time)*unit.attackKey;
         }
         if(unit.actor && unit.actor.Skills && unit.actor.Skills.TimeAttack(clip)) return;
@@ -735,6 +754,12 @@ public sealed partial class CombatDemo : MonoBehaviour
         }
         GUI.color=finish ? new Color(1,.84f,.25f) : unit.player ? new Color(.29f,1,.61f) : unit.team==2 ? new Color(1,.75f,.2f) : unit.team==0 ? new Color(.25f,.85f,.5f) : new Color(1,.25f,.25f);
         GUI.DrawTexture(new Rect(x,y,width*unit.health/unit.maxHealth,height),Texture2D.whiteTexture);
+        if(unit.player && !unit.WindingUp && unit.Alive && Time.time<unit.nextAttackAt && unit.strikeAt<unit.nextAttackAt){
+            GUI.color=new Color(.04f,.08f,.13f,.94f);
+            GUI.DrawTexture(new Rect(x,y+height+3,width,3),Texture2D.whiteTexture);
+            GUI.color=new Color(.28f,.82f,.93f);
+            GUI.DrawTexture(new Rect(x,y+height+3,width*Mathf.InverseLerp(unit.strikeAt,unit.nextAttackAt,Time.time),3),Texture2D.whiteTexture);
+        }
         if(finish)GUI.DrawTexture(new Rect(x-5,y-2,3,height+4),Texture2D.whiteTexture);
         GUI.color=color;
     }

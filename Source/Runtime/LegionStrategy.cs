@@ -6,6 +6,52 @@ using Kind=CombatUnit.Kind;
 using static LegionMatch;
 
 public sealed partial class LegionMatch {
+    // One short-lived focus for the hard side. Only visible, locally contested targets qualify.
+    CombatUnit teamFocus;
+    float focusCheck;
+    readonly Dictionary<CombatUnit,float> pendingControl=new Dictionary<CombatUnit,float>();
+    internal int assistsOnFocus,controlDelays;
+    void ResetFocus(){
+        teamFocus=null;focusCheck=0;pendingControl.Clear();assistsOnFocus=controlDelays=0;
+    }
+    void SelectFocus(){
+        if(difficulty!=2 || Time.time<focusCheck)return;
+        focusCheck=Time.time+.24f;
+        CombatUnit best=null;float score=float.NegativeInfinity;
+        foreach(var enemy in game.Heroes){
+            var x=enemy.Unit;
+            if(x.team!=0 || !x.Alive || !game.Seen(1,x) || x.Stasis)continue;
+            int nearby=0,ready=0,defenders=0;
+            var q=x.transform.position;
+            foreach(var a in game.Heroes){
+                var u=a.Unit;
+                if(!u.Alive || u==x || !game.Seen(1,u))continue;
+                float d=Dist(u.transform.position,q);
+                if(u.team==0){if(d<=9)defenders++;continue;}
+                if(d>12 || a.Travelling || u.health<u.maxHealth*.25f)continue;
+                nearby++;
+                if(!u.AttackLocked && d<=u.range+x.HitRadius+2)ready++;
+            }
+            if(nearby<2 || ready==0 || defenders==0)continue;
+            var victim=enemy.AttackTarget;
+            bool pressure=victim && victim.team==1 && victim.actor && victim.range>=5 &&
+                victim.health<victim.maxHealth*.65f && Dist(q,victim.transform.position)<x.range+2;
+            float value=Mathf.Min(3,ready)*2+nearby-defenders*1.4f+7*(1-x.health/x.maxHealth)+
+                (x==teamFocus ? 2 : 0)+(pressure ? 5 : 0)+(x.stunUntil>Time.time || x.rootUntil>Time.time ? 3 : 0);
+            if(value>score){best=x;score=value;}
+        }
+        teamFocus=best;
+    }
+    internal bool Focus(int side,CombatUnit target)=>side==1 && difficulty==2 && target && teamFocus==target;
+    internal bool SaveControl(CombatUnit target,float delay){
+        pendingControl.TryGetValue(target,out var until);
+        float held=Mathf.Max(Mathf.Max(target.stunUntil,target.rootUntil),Mathf.Max(target.fearUntil,target.tauntUntil));
+        if(Time.time>=until && held<=Time.time+delay+.12f)return false;
+        controlDelays++;return true;
+    }
+    internal void ClaimControl(CombatUnit target,float delay){
+        pendingControl[target]=Time.time+Mathf.Clamp(delay+.16f,.22f,.85f);
+    }
     internal int difficulty=1;
     internal bool developer;
     internal static readonly string[] tiers={"简单","标准","困难"};
