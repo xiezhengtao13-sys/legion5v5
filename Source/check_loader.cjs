@@ -52,11 +52,18 @@ function testScheduler(context,events){
   step(1399);assert.equal(draws,30);
   step(2000,true);step(3000,true);
   assert(draws>=77&&draws<=79);assert(inputs>45);
-  step(3017,true);
+  // Brief RAF bursts (e.g. while inspecting the canvas) must not cause a
+  // second 400 ms gap when the browser immediately throttles again.
+  const burst=draws;
+  for(let i=1;i<=5;i++)step(3000+i*1000/60,true);
+  step(3500);
+  assert(Math.abs(draws-burst-15)<=1,"Frames during 500ms RAF burst + silence: "+(draws-burst));
+  assert.equal(vm.runInNewContext("timerStarts",context),1);
+  for(let i=1;i<=36;i++)step(3500+i*1000/60,true);
   const restored=inputs,normal=draws;
-  for(let i=1;i<=60;i++)step(3017+i*1000/60,true);
+  for(let i=1;i<=60;i++)step(4100+i*1000/60,true);
   assert.equal(inputs,restored);assert(Math.abs(draws-normal-30)<=1);
-  step(4600);assert(inputs>restored);
+  step(5600);assert(inputs>restored);
   const before=draws;
   document.hidden=true;events.visibilitychange();step(7000);
   assert.equal(draws,before);assert.equal(timers.size,0);
@@ -65,7 +72,9 @@ function testScheduler(context,events){
   focused=true;events.focus();step(9000);
   assert(draws>before&&draws<=before+19);
   assert.equal(pending.size,1);
-  step(9017,true);step(9034,true);
+  for(let i=1;i<=36;i++)step(9000+i*1000/60,true);
+  assert.equal(vm.runInNewContext("timerPacing",context),false);
+  assert.equal(vm.runInNewContext("timerStarts",context),3);
   window.resetPacing();
 }
 async function run(saver=false){

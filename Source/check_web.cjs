@@ -155,7 +155,7 @@ console.log("Passed: repeated lifecycle events, manual pause, 15-minute results"
 
 // Check per-window deduplication and pause causes without conflating a paused
 // frame with a performance sample. This fixture is separate from the browser run.
-Object.assign(sandbox,{previousRate:30,performance:{now:()=>Date.now()}});
+Object.assign(sandbox,{previousRate:30,timerPacing:false,timerStarts:0,performance:{now:()=>Date.now()}});
 for(const id of ["reportBody","reportDialog"])el(id).replaceChildren=function(){this.children=[]};
 el("reportDialog").showModal=()=>{el("reportDialog").open=true};
 vm.runInNewContext(read("report.js").toString(),sandbox);

@@ -50,9 +50,9 @@ function setAutoSaver(active){
 let nextFrame=0,previousRate=0,sceneRate=0,pacedFrames=0,paceStart=0,measured=0;
 // A visible WebGL canvas can get one RAF per second even with an idle main
 // thread. One pending Unity callback is shared by RAF and a foreground timer.
-let timerPacing=false;
+let timerPacing=false,timerStarts=0;
 window.scheduleLegionFrame=(()=>{
-  let pending=null,raf=0,timer=0,since=0,lastRAF=0;
+  let pending=null,raf=0,timer=0,since=0,lastRAF=0,stableFrom=0;
   function dispatch(){
     const fn=pending;
     pending=null;
@@ -61,14 +61,18 @@ window.scheduleLegionFrame=(()=>{
   function animate(){
     raf=0;
     const now=performance.now();
-    if(timerPacing && now-lastRAF<100){
+    if(timerPacing){
+      // A single short burst does not mean regular RAF delivery has resumed.
+      if(!stableFrom || now-lastRAF>=80)stableFrom=now;
+      lastRAF=now;
+      if(now-stableFrom<500){
+        raf=requestAnimationFrame(animate);
+        return;
+      }
       timerPacing=false;
       clearTimeout(timer);timer=0;
     }
-    lastRAF=now;
-    if(timerPacing){
-      raf=requestAnimationFrame(animate);
-    }else dispatch();
+    dispatch();
   }
   function watch(){
     timer=0;
@@ -81,6 +85,7 @@ window.scheduleLegionFrame=(()=>{
     if(!timerPacing && left>0){
       timer=setTimeout(watch,Math.ceil(left));return;
     }
+    if(!timerPacing){stableFrom=0;timerStarts++}
     timerPacing=true;
     window.flushLegionInput?.();
     dispatch();
@@ -341,7 +346,7 @@ async function start(){
         return {parsedBody};
       },
       streamingAssetsUrl:"StreamingAssets",
-      productName:"Legion5v5",companyName:"Legion",productVersion:"0.8.1",
+      productName:"Legion5v5",companyName:"Legion",productVersion:"0.8.2",
       matchWebGLToCanvasSize:false,devicePixelRatio:1,
       showBanner:(text,kind)=>{if(kind==="error")fail(Error("游戏启动异常")); console.warn(text)}
     },p=>{

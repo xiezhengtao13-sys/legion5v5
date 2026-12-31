@@ -42,7 +42,8 @@
       row.heap=Math.max(row.heap,wasm);row.managed=Math.max(row.managed,s.managed);row.hits=s.hits;
       run.maxHeap=Math.max(run.maxHeap,wasm);run.maxManaged=Math.max(run.maxManaged,s.managed);
       if(run.rows.length<1500)run.rows.push([s.elapsed,Math.round(now-run.start),s.hits,s.fps,s.frames,
-        s.p95,s.slow,s.stalls,s.managed,wasm,s.collections,s.units,s.fx,s.shots,canvas.width,canvas.height,previousRate]);
+        s.p95,s.slow,s.stalls,s.managed,wasm,s.collections,s.units,s.fx,s.shots,canvas.width,canvas.height,previousRate,
+        Number(timerPacing),timerStarts]);
     }
     if(s.elapsed>=run.limit){
       run.finished=true;run.duration=Math.round((now-run.start)/1000);
@@ -69,7 +70,7 @@
   el("reportClose").onclick=()=>dialog.close();
   el("reportCSV").onclick=()=>{
     if(!run)return;
-    const header="match_s,wall_ms,hits,fps,frames,p95_ms,slowest_ms,frames_ge100ms,managed_MiB,wasm_MiB,gc,units,fx,shots,width,height,cap_fps";
+    const header="match_s,wall_ms,hits,fps,frames,p95_ms,slowest_ms,frames_ge100ms,managed_MiB,wasm_MiB,gc,units,fx,shots,width,height,cap_fps,timer_active,timer_starts_since_load";
     const url=URL.createObjectURL(new Blob([[header,...run.rows.map(row=>row.join(","))].join("\r\n")],{type:"text/csv"}));
     const link=document.createElement("a");link.href=url;link.download="Legion-"+run.limit/60+"min.csv";link.click();
     setTimeout(()=>URL.revokeObjectURL(url),30000);
