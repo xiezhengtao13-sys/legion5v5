@@ -137,6 +137,40 @@ assert.deepEqual(events.slice(-2),["reset","foreground"]);
 // Preserve manual pause and only offer a resume action for an interrupted match.
 Object.assign(sandbox,{canvas:{focus(){}},measured:0,previousRate:0});
 vm.runInNewContext(read("gallery.js").toString(),sandbox);
+const lanes=JSON.parse(read("gallery.js").toString().match(/const lanes=(.+);/)[1]);
+const heroesByLane=Object.values(lanes).flat();
+assert.equal(heroesByLane.length,66);
+assert.deepEqual(new Set(heroesByLane),new Set(looks.map(x=>x.hero)));
+assert.equal(el("roles").children.length,6);
+const orders=JSON.parse(JSON.parse(fs.readFileSync(__dirname+"/Runtime/LegionProfiles.cs","utf8").split("Data = ")[1].split(";")[0])).rows;
+const items=JSON.parse(fs.readFileSync(__dirname+"/Runtime/ArmoryRules.cs","utf8").split('@"')[1].split('}")')[0].replaceAll('""','"')+"}").items;
+assert.deepEqual(new Set(orders.map(x=>x.id)),new Set(heroesByLane));
+const matchSource=fs.readFileSync(__dirname+"/Runtime/LegionMatch.cs","utf8");
+const routes=new Map();
+for(const [,args] of matchSource.matchAll(/Route\((".*?")\);/g)){
+  const [id,...plan]=JSON.parse("["+args+"]");
+  assert(!routes.has(id)&&heroesByLane.includes(id));
+  routes.set(id,plan);
+}
+const shopItems=new Map(items.map(item=>[item.id,item]));
+function verifyRecipe(id,owned,visiting=new Set()){
+  assert(shopItems.has(id)&&!visiting.has(id),"Broken recipe at "+id);
+  assert(!owned.has(id),"Recommended item would consume an earlier goal "+id);
+  visiting.add(id);
+  for(const child of shopItems.get(id).ingredients)verifyRecipe(child,owned,visiting);
+  visiting.delete(id);
+}
+for(const hero of orders){
+  const plan=routes.get(hero.id)??hero.plan;
+  assert.equal(plan.length,6);
+  assert.equal(new Set(plan).size,6);
+  const owned=new Set();
+  for(const id of plan){verifyRecipe(id,owned);owned.add(id);}
+  assert.equal(plan.filter(id=>id.startsWith("42")).length,1,hero.id);
+  if(hero.id==="430")assert.equal(plan[0],"133002");
+  assert(hero.levels.every(i=>Number.isInteger(i)&&i>=0&&i<3));
+}
+console.log("Passed: lane filters and build/level recommendations for all 66 heroes");
 const update=st=>window.updateLobby(st,230*1048576);
 update({menu:false,playing:true,paused:false});
 window.recordPause();update({menu:false,playing:false,paused:true});

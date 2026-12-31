@@ -49,3 +49,30 @@ dd{margin:0;color:var(--gold);text-align:right}
 @media(max-width:770px){header{height:60px}.fade,.desc,aside,.brand i{display:none}.brand{font-size:17px;gap:6px}.brand img{width:28px}nav{gap:10px;font-size:12px}.download{padding:6px}.bar{font-size:12px;padding:0 12px;height:46px}.bar button{padding-left:12px}h2{margin-bottom:4%}#status{margin-top:2%}.intro{padding:3% 6%}#cover{background-position:37% 45%}}
 
 footer{line-height:2;color:#9ab0b7}footer a{text-decoration:underline;color:var(--gold)}.intro small{display:block;font-size:clamp(10px,.9vw,13px);margin-top:7px;color:#a6bab7}
+
+/* Keep the playable surface and control strip inside the desktop viewport. */
+body:not(.touchMode):has(#stage.playing){
+  --strip:44px;width:min(100vw,calc((100dvh - var(--strip))*16/9));min-width:0;
+  height:100dvh;display:grid;align-content:center;overflow:hidden;background:#040b10
+}
+body:not(.touchMode):has(#stage.playing) :is(header,aside,footer){display:none}
+body:not(.touchMode):has(#stage.playing) main{min-width:0}
+body:not(.touchMode):has(#stage.playing) .bar{height:var(--strip);padding:0 14px;border-width:1px 0 0;font-size:14px}
+body:not(.touchMode) .playing canvas{cursor:crosshair}
+body:not(.touchMode) .playing:not(:fullscreen):not(.expanded){width:100%;margin:auto}
+body:not(.touchMode):has(#stage.playing) .bar button{padding:5px 9px}
+body:not(.touchMode):has(#stage.playing) .bar button:hover{background:#193a42;border-radius:3px}
+body:not(.touchMode):has(#stage.playing) .bar .dot{margin:0}
+#guide{width:min(94vw,590px);max-height:92dvh;overscroll-behavior:contain;padding:21px 27px;border-radius:8px}
+#guide .first{border-left:3px solid var(--gold);background:#18333b;padding:10px 15px;color:#e8f2ec}
+#guide dl{grid-template-columns:1fr auto;row-gap:7px;font-size:14px}
+#guide dd{font-weight:600}
+#guide .notice{font-size:12px;color:#94a8af}
+#guide summary{color:var(--mint);cursor:pointer}
+#guide button{font-size:26px;line-height:1.2;padding:0 8px}
+@media (max-height:555px),(max-width:760px){
+  body:not(.touchMode):has(#stage.playing){--strip:34px}
+  body:not(.touchMode):has(#stage.playing) .bar{padding:0 5px;font-size:12px}
+  body:not(.touchMode):has(#stage.playing) .fade{display:none}
+  body:not(.touchMode):has(#stage.playing) .bar button{padding:3px 5px}
+}

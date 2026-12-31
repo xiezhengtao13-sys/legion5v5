@@ -199,6 +199,15 @@ function fail(error) {
   statusLine.textContent=error.message+"。可刷新重试或下载 Windows 版。";
 }
 el("help").onclick=()=>el("guide").showModal();
+function refocusGame(){
+  if(running && !el("guide").open && !el("roster").open && !el("reportDialog").open)
+    canvas.focus({preventScroll:true});
+}
+// Toolbar clicks otherwise strand keyboard focus on a button. Space would then
+// toggle quality or touch controls instead of returning to the hero.
+for(const id of ["meter","quality","touch","quickQuality"])
+  el(id).addEventListener("click",()=>queueMicrotask(refocusGame));
+
 el("guide").onclose=()=>{if(running)canvas.focus({preventScroll:true})};
 async function fullscreen(){
   if(document.fullscreenElement){await document.exitFullscreen();return}
@@ -215,10 +224,10 @@ canvas.addEventListener("contextmenu",e=>e.preventDefault());
 canvas.addEventListener("wheel",e=>e.preventDefault(),{passive:false});
 canvas.addEventListener("pointerdown",()=>canvas.focus({preventScroll:true}));
 canvas.addEventListener("keydown",e=>{
-  if(["Tab","Space","F9","F10"].includes(e.code)||e.ctrlKey&&["KeyQ","KeyW","KeyE"].includes(e.code))e.preventDefault();
+  if(["Tab","Space","F9","F10","KeyA","KeyS","KeyP","KeyY","KeyU"].includes(e.code) && !e.metaKey && !e.ctrlKey && !e.altKey||e.ctrlKey&&["KeyQ","KeyW","KeyE"].includes(e.code))e.preventDefault();
 });
 async function init(){
-  const info=await fetch("build.json?v=81",{cache:"no-cache"});
+  const info=await fetch("build.json?v=9",{cache:"no-cache"});
   if(!info.ok)throw Error("无法获取游戏版本");
   build=await info.json();
   if(build.format!==4)throw Error("版本正在更新");
@@ -346,7 +355,7 @@ async function start(){
         return {parsedBody};
       },
       streamingAssetsUrl:"StreamingAssets",
-      productName:"Legion5v5",companyName:"Legion",productVersion:"0.8.2",
+      productName:"Legion5v5",companyName:"Legion",productVersion:"0.9.0",
       matchWebGLToCanvasSize:false,devicePixelRatio:1,
       showBanner:(text,kind)=>{if(kind==="error")fail(Error("游戏启动异常")); console.warn(text)}
     },p=>{
@@ -354,6 +363,7 @@ async function start(){
       statusLine.textContent="正在初始化英雄和地图　"+Math.round(p*100)+"%";
     });
     running=true;el("cover").hidden=true;stage.classList.add("playing");
+    if(!handheld)window.scrollTo?.(0,0);
     canvas.focus({preventScroll:true});
     // Unity's runtime may resolve before the match scene has finished its splash screen.
     if(window.sceneReady)window.syncControls();

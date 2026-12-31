@@ -7,6 +7,21 @@
     const b=document.createElement("button");
     b.textContent=name;b.onclick=click;return b;
   };
+  // Same lane pools as LegionMatch, including the alternate lineups.
+  const lanes={"上路": ["211", "203", "210", "301", "410", "414", "416", "421", "424", "433", "444", "468", "480", "508", "448"], "中路": ["202", "305", "205", "215", "412", "418", "419", "423", "429", "437", "459", "483", "501", "504", "506"], "下路": ["214", "208", "420", "430", "304", "411", "422", "426", "449", "507", "500", "217", "509"], "辅助": ["209", "415", "417", "302", "438", "443", "445", "450", "486", "487", "502"], "打野": ["206", "413", "212", "425", "427", "434", "463", "466", "469", "484", "485", "510"]};
+  let lane="全部";
+  const chips=Object.keys(lanes);
+  function roleFilter(name){
+    lane=name;
+    for(const chip of el("roles").children)chip.setAttribute("aria-pressed",chip.textContent===lane);
+    if(rows)filterHeroes();
+  }
+  for(const name of ["全部",...chips])el("roles").append(button(name,()=>roleFilter(name)));
+  el("testToggle").onclick=()=>{
+    const tools=el("tools");
+    tools.hidden=!tools.hidden;
+    el("testToggle").setAttribute("aria-expanded",String(!tools.hidden));
+  };
   function portrait(row){
     const i=slots.get(row.skin),face=document.createElement("i");
     if(row.skin==="44902")face.textContent=row.name[0];
@@ -17,12 +32,13 @@
     chosen=row;details.scrollTop=0;
     for(const b of catalog.children)b.setAttribute("aria-pressed",b.dataset.id===row.hero);
     const list=groups.get(row.hero);
-    const caption=document.createElement("strong");caption.textContent=row.name+"  /  "+row.hero;
+    const caption=document.createElement("strong");caption.textContent=row.name+"  ·  推荐"+chips.find(name=>lanes[name].includes(row.hero));
     const body=document.createElement("div");body.className="variants";body.append(caption);details.replaceChildren(body);
     const skins=document.createElement("div");skins.className="skins";
+    let variant=0;
     for(const id of new Set(list.map(x=>x.skin))){
       const look=list.find(x=>x.skin===id);
-      const b=button(id.endsWith("00")?"经典":id,()=>select(look));
+      const b=button(id.endsWith("00")?"经典":"造型 "+(++variant),()=>select(look));b.title="造型编号 "+id;
       b.prepend(portrait(look));b.setAttribute("aria-pressed",row.skin===id);skins.append(b);
     }
     for(const id of missing.filter(x=>x.startsWith(row.hero))){
@@ -30,8 +46,9 @@
     }
     body.append(skins);
     const options=document.createElement("div");options.className="weapons";
+    let weapon=0;
     for(const look of list.filter(x=>x.skin===row.skin)){
-      const b=button("武器 "+look.weapon,()=>select(look));
+      const b=button(weapon===0?"默认武器":"武器 "+weapon,()=>select(look));weapon++;b.title="武器编号 "+look.weapon;
       b.setAttribute("aria-pressed",row.index===look.index);options.append(b);
     }
     const use=button("选用并预览",()=>{if(!last.checking){send("look,"+chosen.index);dlg.close()}});
@@ -49,22 +66,30 @@
   const search=el("heroSearch");
   function filterHeroes(){
     const q=search.value.trim().toLowerCase();
-    let count=0;
+    let count=0,first=null,keep=false;
     for(const b of catalog.children){
       const list=groups.get(b.dataset.id);
+      if(lane!=="全部"&&!lanes[lane].includes(b.dataset.id)){b.hidden=true;continue}
       const match=list.find(x=>x.name.toLowerCase().includes(q)||x.skin.includes(q)||x.hero===q)
         || (missing.some(id=>id.startsWith(b.dataset.id)&&id.includes(q))?list[0]:null);
       b.hidden=!match;
       if(match){
         count++;
         b.onclick=()=>select(match);
-        if(q&&count===1)select(match);
+        if(count===1)first=match;
+        if(b.dataset.id===chosen?.hero)keep=true;
       }
     }
+    if(first && (!keep || q))select(first);
     el("noHero").hidden=count>0;
     details.hidden=count===0;
   }
   search.oninput=()=>{if(rows)filterHeroes()};
+  search.addEventListener("keydown",e=>{
+    if(e.key==="Enter"&&!e.isComposing&&rows&&!details.hidden&&!last.checking){
+      e.preventDefault();el("useLook").click();
+    }
+  });
   el("rosterOpen").onclick=async()=>{
     dlg.showModal();
     if(!rows){
@@ -88,8 +113,9 @@
         rows=looks;el("collection").textContent=groups.size+" 位英雄　/　"+slots.size+" 款造型";
       }catch{el("reviewStatus").textContent="图鉴加载失败，请重新打开";return}
     }
-    search.value="";filterHeroes();
+    search.value="";roleFilter("全部");
     select(rows[last.selected]||rows[0]);display();
+    if(!handheld)search.focus({preventScroll:true});
     catalog.querySelector('[aria-pressed=true]')?.scrollIntoView({block:"nearest"});
   };
   el("rosterClose").onclick=()=>dlg.close();

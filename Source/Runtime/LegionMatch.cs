@@ -27,7 +27,21 @@ public sealed partial class LegionMatch {
     internal int position;
     internal int[] kills=new int[2];
     internal int playerCS,playerKills;
-    bool board;
+    bool pinned;
+    bool board=>pinned || (!game.Paused && Input.GetKey(KeyCode.Tab));
+    internal void CloseBoard(){pinned=false;}
+    internal bool Pinned=>pinned;
+    internal Profile PlayerPlan=>profiles.TryGetValue(game.Player.actor.Loadout.heroId,out var plan) ? plan : null;
+    internal int SuggestedSkill(HeroProgression p) {
+        if(p.SkillPoints<1)return -1;
+        var order=PlayerPlan?.levels;
+        if(order!=null){
+            if(p.Level>=1 && p.Level<=2 && order.Length>=p.Level && p.CanUpgrade(order[p.Level-1]))return order[p.Level-1];
+            for(int i=2;i<order.Length;i++)if(p.CanUpgrade(order[i]))return order[i];
+        }
+        for(int i=2;i>=0;i--)if(p.CanUpgrade(i))return i;
+        return -1;
+    }
     public bool Enabled=>position<5;
     public string Role=>roles[game.RoundActive && position<3 ? occupied : position];
     internal float Age=>Time.time-game.structures.StartedAt;
@@ -35,6 +49,12 @@ public sealed partial class LegionMatch {
     public LegionMatch(CombatDemo game,bool practice) {
         this.game=game;position=practice ? 5 : 1;
         profiles=JsonUtility.FromJson<Profiles>(LegionProfiles.Data).rows.ToDictionary(x=>x.id);
+        // Override only the local copy. The original profile export stays intact.
+        void Route(string id,params string[] items){profiles[id].plan=items;}
+        Route("430","133002","421002","132001","131002","131001","131003");
+        Route("302","421003","231001","233003","231002","233004","411001");
+        Route("438","422001","233003","233004","231002","411001","231001");
+        Route("445","421003","233003","233004","231002","131003","411001");
     }
     public void Menu(GUIStyle style) {
         GUI.Label(new Rect(604,69,89,35),"我的位置",new GUIStyle(GUI.skin.label){fontSize=17});
@@ -80,7 +100,7 @@ public sealed partial class LegionMatch {
         }
     }
     public void Clear() {
-        game.World.Died-=Death;tracks.Clear();bots.Clear();board=false;playerCS=playerKills=kills[0]=kills[1]=0;
+        game.World.Died-=Death;tracks.Clear();bots.Clear();pinned=false;playerCS=playerKills=kills[0]=kills[1]=0;
     }
     void Death(CombatUnit victim,CombatUnit source) {
         if(!source || source.team==victim.team || source.team>1 || victim.IsProjection) return;
@@ -181,7 +201,7 @@ public sealed partial class LegionMatch {
         if(!Enabled || bots.Count==0)return;
         Observe();Plan(0,Age);Plan(1,Age);foreach(var b in bots)b.Tick();
     }
-    public void Toggle() { board=!board; }
+    public void Toggle() { pinned=!pinned; }
     public void Draw() {
         if(!board && !developer)return;
         var text=new GUIStyle(GUI.skin.label){fontSize=16,alignment=TextAnchor.MiddleLeft};
@@ -204,7 +224,9 @@ public sealed partial class LegionMatch {
         for(int t=0;t<2;t++) {
             int y=149+t*200;
             GUI.color=t==0 ? new Color(.45f,.87f,1) : new Color(1,.65f,.54f);
-            GUI.Label(new Rect(352,y,600,30),(t==0 ? "我方" : "敌方")+"       英雄                   等级       击杀 / 死亡       补兵       装备      当前行动",text);
+            void Header(int x,string title){GUI.Label(new Rect(x,y,90,30),title,text);}
+            Header(352,t==0 ? "我方" : "敌方");Header(423,"英雄");Header(548,"等级");
+            Header(615,"击杀 / 死亡");Header(711,"补兵");Header(762,"装备");Header(904,"状态");
             GUI.color=old;
             for(int r=0;r<5;r++) {
                 var b=bots.Find(x=>x.role==r && x.actor.Unit.team==t);
@@ -215,8 +237,9 @@ public sealed partial class LegionMatch {
                 if(b==null) GUI.color=new Color(1,.85f,.45f);
                 Col(352,r>=3 ? roles[r] : roles[b==null ? occupied : b.lane]);Col(423,a.Loadout.heroName);Col(548,p.Level.ToString());
                 Col(615,(b==null ? playerKills : b.kills)+" / "+a.Deaths);
-                Col(725,(b==null ? playerCS : b.cs).ToString());Col(808,p.Inventory.Count+" 件");
-                Col(877,!developer && t==1 && !game.Seen(0,a.Unit) ? "视野外" : !a.Unit.Alive ? "复活 "+Mathf.CeilToInt(a.Unit.respawnAt-Time.time) : b==null ? "玩家" : b.state);
+                Col(711,(b==null ? playerCS : b.cs).ToString());for(int j=0;j<p.Inventory.Count;j++)
+                    game.progression.DrawIcon(new Rect(762+j*23,row+2,22,22),game.progression.Data.FindItem(p.Inventory[j]));
+                Col(904,!developer && t==1 && !game.Seen(0,a.Unit) ? "视野外" : !a.Unit.Alive ? "复活 "+Mathf.CeilToInt(a.Unit.respawnAt-Time.time) : b==null ? "玩家" : b.state);
                 GUI.color=old;
             }
         }

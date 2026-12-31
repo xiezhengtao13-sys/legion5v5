@@ -109,7 +109,8 @@ public sealed partial class HeroSkills : MonoBehaviour
         ApplyCombatStats();
     }
     public float AdjustDamage(CombatUnit target,float raw,int type) { return combat.ResolveDamage(player,target,raw,type); }
-    public float AutoDamage() { float value=player.damage*(empowered ? 2 : 1);if(Restored && (hero=="430" && empoweredAuto && Time.time<stanceUntil || hero=="510" && autos%3==2)) value*=hero=="430" ? BurstDamage : .6f;empowered=false;return value; }
+    public float AutoDamage() {float result=PreviewAuto();empowered=false;return result;}
+    internal float PreviewAuto() { float value=player.damage*(empowered ? 2 : 1);if(Restored && (hero=="430" && empoweredAuto && Time.time<stanceUntil || hero=="510" && autos%3==2)) value*=hero=="430" ? BurstDamage : .6f;return value; }
     public void OnAutoHit(CombatUnit target,float received) {
         if(calibration && target && target.Alive) ApplyCorrosion(target);
         if(Restored) RosterAuto(target,received);

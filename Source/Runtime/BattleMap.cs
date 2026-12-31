@@ -141,14 +141,14 @@ public sealed class BattleMap {
         GUI.color=new Color(1,.6f,.52f);GUI.Label(new Rect(172,254,130,52),"敌方防御塔  "+Towers(1)+"\n敌方兵营      "+Bases(1),text);
         Fill(new Rect(14,325,300,84),dark);
         GUI.color=old;
-        GUI.Label(new Rect(28,335,274,69),(combat.Legion?.Enabled ?? false) ? "右键移动或攻击   S 停止   T 重开\nF9 双方战况   Ctrl + Q/W/E 加点\nEsc 暂停   Tab 返回选人" : "右键移动或攻击   S 停止   T 重开\nF8 练习英雄   鼠标悬停查看技能\nEsc 暂停   Tab 返回选人",text);
+        GUI.Label(new Rect(28,335,274,69),(combat.Legion?.Enabled ?? false) ? "右键移动或攻击   S 停止   A 攻击移动\nF9 双方战况   Ctrl + Q/W/E 加点\nEsc 暂停   Tab 看战绩" : "右键移动或攻击   S 停止   A 攻击移动\nF8 练习英雄   鼠标悬停查看技能\nEsc 暂停   Tab 看战绩",text);
         Fill(new Rect(335,14,640,86),dark);
         Fill(new Rect(990,14,275,117),dark);
         Fill(new Rect(990,153,275,130),dark);
         if(!combat.selection.rig.Overview) Fill(new Rect(335,567,610,139),dark);
         GUI.color=old;
-        if(GUI.Button(new Rect(1001,24,253,40),"返回选择（Tab）",new GUIStyle(GUI.skin.button){fontSize=17})) {
-            combat.selection.OpenMenu();GUIUtility.ExitGUI();
+        if(GUI.Button(new Rect(1001,24,253,40),"暂停与选人",new GUIStyle(GUI.skin.button){fontSize=17})) {
+            combat.Pause(true,"button");GUIUtility.ExitGUI();
         }
         GUI.Label(new Rect(1003,74,250,51),"M  全图总览      空格  跟随英雄\n滚轮  缩放      Esc  暂停",text);
     }

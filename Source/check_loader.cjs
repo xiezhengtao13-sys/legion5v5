@@ -77,13 +77,13 @@ function testScheduler(context,events){
   assert.equal(vm.runInNewContext("timerStarts",context),3);
   window.resetPacing();
 }
-async function run(saver=false){
+async function run(saver=false,desktop=false){
   let fetched=0;const sent=[];
   const events={};
-  const elements={};
+  const elements={};let focused="";
   const document={
     getElementById(id){return elements[id]??={
-      classList:{add(){},remove(){},toggle(){}},setAttribute(){},focus(){},addEventListener(){}
+      classList:{add(){},remove(){},toggle(){}},setAttribute(){},focus(){focused=id},events:{},addEventListener(name,fn){this.events[name]=fn}
     }},
     head:{append(n){if(n.onload)n.onload()}},
     createElement(){return {getContext:()=>({getExtension:()=>null})}},
@@ -91,7 +91,7 @@ async function run(saver=false){
   };
   let sum;
   const context={
-    document,navigator:{maxTouchPoints:2},location:{href:base},matchMedia:()=>({matches:true}),
+    document,navigator:{maxTouchPoints:desktop?0:2},location:{href:base},matchMedia:()=>({matches:!desktop}),queueMicrotask,
     window:{DecompressionStream,addEventListener:document.addEventListener},caches:{open:async()=>memory},console,crypto:globalThis.crypto,
     TextDecoder,URL,Response,Uint8Array,ReadableStream,AbortController,performance,DecompressionStream,
     clearTimeout,setTimeout,Blob,
@@ -106,7 +106,7 @@ async function run(saver=false){
       assert.equal(new TextDecoder().decode(data.parsedBody.subarray(0,15)),"UnityWebData1.0");
       sum=hash(data.parsedBody);
       await assert.rejects(()=>config.takeVerifiedData(null,{}));
-      assert.equal(canvas.width,saver?640:960);
+      assert.equal(canvas.width,desktop?1280:saver?640:960);
       return {SendMessage(_,method,msg){sent.push(msg)}};
     }
   };
@@ -116,6 +116,22 @@ async function run(saver=false){
   if(saver)elements.quickQuality.onclick();
   await elements.play.onclick();
   assert(sum);
+  if(desktop){
+    assert.equal(focused,"game");
+    for(const code of ["Tab","Space","KeyA","KeyS","KeyU","KeyY","F9","F10"]){
+      let captured=false;
+      elements.game.events.keydown({code,preventDefault:()=>captured=true});
+      assert(captured,code);
+    }
+    for(const id of ["meter","quality","touch"]){
+      focused=id;elements[id].events.click();await Promise.resolve();
+      assert.equal(focused,"game");
+    }
+    elements.guide.open=true;focused="guide";elements.quality.events.click();
+    await Promise.resolve();assert.equal(focused,"guide");
+    console.log("Passed: desktop HD, hotkeys and toolbar focus restoration");
+    return {fetched,sum};
+  }
   if(saver)return {fetched,sum};
   testScheduler(context,events);
   const width=()=>elements.game.width;
@@ -170,6 +186,7 @@ async function run(saver=false){
   assert.equal(cold.fetched,build.data.parts.length+build.framework.parts.length+build.code.parts.length);
   const warm=await run();assert.equal(warm.fetched,0);assert.equal(warm.sum,cold.sum);
   const saver=await run(true);assert.equal(saver.fetched,0);assert.equal(saver.sum,cold.sum);
+  const pc=await run(false,true);assert.equal(pc.fetched,0);assert.equal(pc.sum,cold.sum);
   const corrupt=key("Build/"+build.data.parts[1].name);
   new Uint8Array(cache.get(corrupt))[100]^=1;
   const repaired=await run();assert.equal(repaired.fetched,1);assert.equal(repaired.sum,cold.sum);

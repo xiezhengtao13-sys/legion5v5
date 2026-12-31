@@ -13,7 +13,7 @@ public sealed partial class BattleProgression : MonoBehaviour
     public bool PauseTicks; // Only automated fixtures use this; normal matches tick continuously.
     public float StartedAt { get; private set; }
     float nextGold;int category;readonly HashSet<int> rewarded=new HashSet<int>();
-    static readonly string[] Categories={"全部","物理","法术","防御","机动"};
+    static readonly string[] Categories={"推荐","全部","物理","法术","防御","机动"};
     void Awake() {
         if(!Application.isPlaying) return;
         Data=JsonUtility.FromJson<BattleData>(rulesAsset.text);
@@ -22,7 +22,7 @@ public sealed partial class BattleProgression : MonoBehaviour
         if(!(Data.heroes.Length==50 && Data.skills.Length==30 || Data.heroes.Length==328 && Data.skills.Length==198) || Data.monsters.Length!=13 || Data.spawns.Length!=34 || Data.items.Any(i=>i.cost<0 || i.sell>i.cost)) throw new Exception("Invalid battle growth/equipment data");
     }
     public void PrepareRound() {
-        EndRound();planned=null;filter=-1;if(!Enabled) return;
+        EndRound();quickVisible=false;planned=selected=null;recommended=null;category=0;filter=-1;quickMessage="";if(!Enabled) return;
         StartedAt=Time.time;nextGold=Time.time+Data.goldInterval;rewarded.Clear();
         combat.structures.rules.waveFirst=Data.waveFirst;combat.structures.rules.waveInterval=Data.waveInterval;
         combat.World.Died+=RewardDeath;
@@ -75,8 +75,10 @@ public sealed partial class BattleProgression : MonoBehaviour
         return false;
     }
     public void SetShop(bool value) { ShopOpen=value && Enabled && combat.RoundActive;if(ShopOpen) {
-            combat.Player.actor.Stop();combat.skills.CancelAim();combat.Sight?.CancelEye();
-            sellSlot=-1;shopNotice="";if(planned!=null)Choose(planned);
+            combat.Legion?.CloseBoard();combat.skills.CancelAim();combat.Sight?.CancelEye();
+            sellSlot=-1;shopNotice="";
+            if(planned!=null)Choose(planned);
+            else if(category==0 && combat.Legion!=null)Choose(NextGoal(combat.Player.actor.Progression) ?? Recommended()[0]);
         } }
     static float FlatDistance(Vector3 a,Vector3 b) { a.y=b.y=0;return Vector3.Distance(a,b); }
     public bool PointerOverHud(Vector2 gui) { return Enabled && (combat.Player && combat.Player.actor && combat.Player.actor.Progression && combat.Player.actor.Progression.ActiveLabel().Length>0 && new Rect(335,104,640,33).Contains(gui) || new Rect(335,14,640,86).Contains(gui) || new Rect(990,153,275,230).Contains(gui) || ShopOpen && new Rect(335,108,930,449).Contains(gui)); }

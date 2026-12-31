@@ -5,7 +5,7 @@ using UnityEngine;
 using UnityEngine.AI;
 using UnityEngine.Rendering;
 
-public sealed class CombatDemo : MonoBehaviour
+public sealed partial class CombatDemo : MonoBehaviour
 {
     [Serializable] public class Rules {
         public float playerHealth=555,playerDamage=51,attackRange=7,projectileSpeed=10;
@@ -67,6 +67,7 @@ public sealed class CombatDemo : MonoBehaviour
     float savedTimeScale;
     public string PauseReason {get;private set;}="";
     public void Pause(bool value,string reason="manual") {
+        confirmAction=0;
         if(value==Paused || value && (!RoundActive || selection.MenuOpen || structures!=null && structures.MatchEnded)) return;
         if(value) { savedTimeScale=Time.timeScale;Time.timeScale=0;if(skills!=null) skills.CancelAim(); }
         else Time.timeScale=savedTimeScale;
@@ -108,6 +109,7 @@ public sealed class CombatDemo : MonoBehaviour
 
     public void BeginRound()
     {
+        attackWalking=false;orderUntil=feedbackUntil=0;confirmAction=0;
         selection.rig.shop=progression;
         EndRound(); round++; arena=new GameObject("PracticeArena");
         RoundActive=true; HitsDelivered=Kills=PlayerDeaths=Revivals=0;
@@ -163,15 +165,20 @@ public sealed class CombatDemo : MonoBehaviour
     static void Retire(GameObject root) { if(root!=null) { root.SetActive(false); UnityEngine.Object.Destroy(root); } }
 
     public bool Attack(CombatUnit target) {
+        attackWalking=false;
         bool accepted=Player!=null && Player.actor!=null && Player.actor.Attack(target);
+        if(accepted)MarkOrder(target.transform.position,true);else Notify("目标不可攻击或受保护");
         Status=accepted ? "正在攻击 "+target.label : "目标不可攻击或受建筑保护。";return accepted;
     }
     public void CancelAttack(bool stopMovement=true) {
+        attackWalking=false;orderUntil=0;
         if(Player!=null && Player.actor!=null) Player.actor.Stop(stopMovement);
         Status="已停止移动和攻击。";
     }
     public bool Move(Vector3 position) {
+        attackWalking=false;
         bool accepted=Player!=null && Player.actor!=null && Player.actor.MoveTo(position);
+        if(accepted)MarkOrder(position,false);else Notify("无法到达该位置");
         Status=accepted ? "正在移动。" : "点击位置不可达或当前状态不能移动。";return accepted;
     }
     public HeroActor SpawnHero(MapLoadoutSelection.Loadout loadout,int team,Vector3 position,string label) {
@@ -270,10 +277,13 @@ public sealed class CombatDemo : MonoBehaviour
     {
         if(!RoundActive || selection.MenuOpen) return;
         if(!automated && Input.GetKeyDown(KeyCode.Escape)) {
-            if(Player.actor.TravelAim>0)Player.actor.CancelTravel();
-            else if(Sight!=null && Sight.armed)Sight.CancelEye();
+            if(Paused)Pause(false);
             else if(progression!=null && progression.ShopOpen) progression.SetShop(false);
-            else Pause(!Paused,"escape");
+            else if(Legion!=null && Legion.Pinned)Legion.CloseBoard();
+            else if(skills && skills.ArmedSlot>=0)skills.CancelAim();
+            else if(Player.actor.TravelAim>0)Player.actor.CancelTravel();
+            else if(Sight!=null && Sight.armed)Sight.CancelEye();
+            else Pause(true,"escape");
             return;
         }
         if(Paused) return;
@@ -284,7 +294,9 @@ public sealed class CombatDemo : MonoBehaviour
             var traveler=Player.actor;
             if(progression!=null && progression.Enabled && Input.GetKeyDown(KeyCode.P))progression.SetShop(!progression.ShopOpen);
             if(!progression || !progression.ShopOpen) {
-            if(Input.GetKeyDown(KeyCode.B))traveler.Recall();
+            if(Input.GetKeyDown(KeyCode.Y) && progression && progression.Enabled && traveler.Progression)
+                progression.QuickBuy(traveler.Progression);
+            if(Input.GetKeyDown(KeyCode.B)){attackWalking=false;traveler.Recall();}
             if(Input.GetKeyDown(KeyCode.F))traveler.AimTravel(2);
             if(Input.GetKeyDown(KeyCode.D) && selection.rig.ProjectGround(Input.mousePosition,demo.spawn.y,out var blink))
                 traveler.Flash(blink);
@@ -299,11 +311,16 @@ public sealed class CombatDemo : MonoBehaviour
             }
             bool eyeClick=Sight!=null && Sight.InputEyes(onMap);
             if(!eyeClick && !onMap && skills!=null && skills.ArmedSlot>=0 && Input.GetMouseButtonDown(0) && !skills.PointerOverHud(Input.mousePosition)) skills.CastFromCursor(skills.ArmedSlot);
-            if(!eyeClick && !onMap && Input.GetMouseButtonDown(1) && (skills==null || !skills.PointerOverHud(Input.mousePosition))) {
-                if(skills!=null && skills.ArmedSlot>=0) { skills.CancelAim();return; }
+            bool field=!eyeClick && !onMap && (!skills || !skills.PointerOverHud(Input.mousePosition));
+            if(field && Input.GetKeyDown(KeyCode.A) && skills && skills.ArmedSlot<0 && traveler.TravelAim==0 &&
+                selection.rig.ProjectGround(Input.mousePosition,demo.spawn.y,out var attackPoint))AttackMove(attackPoint);
+            if(field && Input.GetMouseButtonDown(1)) {
+                if(skills!=null && skills.ArmedSlot>=0)skills.CancelAim();
+                else {
                 var target=Pick(Input.mousePosition);
                 if(target!=null) Attack(target);
                 else { Vector3 point; if(selection.rig.ProjectGround(Input.mousePosition,demo.spawn.y,out point)) Move(point); }
+                }
             }
             if(!onMap && skills && Player.actor.Progression && Player.actor.Progression.OwnsAxes &&
                 Input.GetKeyDown(KeyCode.H) && !skills.PointerOverHud(Input.mousePosition))
@@ -313,12 +330,22 @@ public sealed class CombatDemo : MonoBehaviour
                 for(int slot=0;slot<gear.Inventory.Count;slot++)
                     if(Input.GetKeyDown((KeyCode)((int)KeyCode.Alpha1+slot))) gear.UseItem(gear.Inventory[slot],Pick(Input.mousePosition));
             }
-            if(Input.GetKeyDown(KeyCode.S)) CancelAttack();
-            if(Input.GetKeyDown(KeyCode.T)) ResetRound();
+            if(Input.GetKeyDown(KeyCode.S)){CancelAttack();skills?.CancelAim();Sight?.CancelEye();}
+            if(Input.GetKeyDown(KeyCode.T) && (Legion==null || !Legion.Enabled || structures && structures.MatchEnded)){ ResetRound();return; }
+            if(Input.GetKeyDown(KeyCode.U) && Legion!=null && traveler.Progression){
+                int suggested=Legion.SuggestedSkill(traveler.Progression);
+                if(suggested>=0){traveler.Progression.Upgrade(suggested);Notify(traveler.Progression.Message);}
+                else Notify(traveler.Progression.SkillPoints>0 ? "当前没有可升级的技能" : "没有可用技能点");
+            }
             if(skills!=null) {
                 bool upgrade=Player.actor.Progression!=null && (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl));
                 for(int i=0;i<3;i++) if(Input.GetKeyDown(i==0 ? KeyCode.Q : i==1 ? KeyCode.W : KeyCode.E)) {
-                    if(upgrade) { Player.actor.Progression.Upgrade(i);Status=Player.actor.Progression.Message; }else if(progression==null || !progression.ShopOpen) skills.CastFromCursor(i);
+                    if(upgrade) { traveler.Progression.Upgrade(i);Notify(traveler.Progression.Message); }
+                    else if(Input.GetKey(KeyCode.LeftShift)||Input.GetKey(KeyCode.RightShift)){
+                        var block=skills.BlockReason(i);
+                        if(block!="" || skills.Remaining(i)>0)Notify(block!="" ? block : "冷却中");
+                        else {traveler.CancelTravel();Sight?.CancelEye();skills.Arm(i);}
+                    } else if(!skills.CastFromCursor(i)) Notify(skills.Message);
                 }
                 if(Legion!=null && Legion.Enabled) { if(Input.GetKeyDown(KeyCode.F9)) Legion.Toggle(); }
                 else if(Input.GetKeyDown(KeyCode.F8)) skills.TogglePractice();
@@ -327,6 +354,7 @@ public sealed class CombatDemo : MonoBehaviour
             }
         }
         if(structures!=null && structures.MatchEnded) { ClearProjectiles();return; }
+        if(attackWalking)TickAttackMove();
         Legion?.Tick();
         activeHeroes.Clear();activeHeroes.AddRange(Heroes);
         foreach(var actor in activeHeroes) if(actor!=null) actor.Tick();
@@ -526,8 +554,12 @@ public sealed class CombatDemo : MonoBehaviour
             GUI.Label(new Rect(470,195,340,54),"对局暂停",new GUIStyle(GUI.skin.label) { fontSize=28,alignment=TextAnchor.MiddleCenter });
             var button=new GUIStyle(GUI.skin.button) { fontSize=19 };
             if(GUI.Button(new Rect(500,260,280,50),"继续游戏（Esc）",button)) Pause(false);
-            if(GUI.Button(new Rect(500,322,280,50),"重新开局",button)) ResetRound();
-            if(GUI.Button(new Rect(500,384,280,50),"返回选人",button)) selection.OpenMenu();
+            if(GUI.Button(new Rect(500,322,280,50),confirmAction==1 ? "确认结束本局并重开" : "重新开局",button)){
+                if(confirmAction==1)ResetRound();else confirmAction=1;
+            }
+            if(GUI.Button(new Rect(500,384,280,50),confirmAction==2 ? "确认结束本局并选人" : "返回选人",button)){
+                if(confirmAction==2)selection.OpenMenu();else confirmAction=2;
+            }
             #if !UNITY_WEBGL
             if(GUI.Button(new Rect(500,446,280,50),"退出游戏",button)) Application.Quit();
 #endif
@@ -559,6 +591,7 @@ public sealed class CombatDemo : MonoBehaviour
             GUI.Label(box,caption,numberStyle);
             numberStyle.normal.textColor=original;
         }
+        DrawOrder();
         if(jungle!=null && !Compact) jungle.DrawMarkers();
         if(Sight!=null && !progression.ShopOpen && !structures.MatchEnded)Legion.EyeLabels();
         GUI.matrix=matrix;
@@ -586,7 +619,7 @@ public sealed class CombatDemo : MonoBehaviour
         GUI.Label(new Rect(28,23,inside,26),(structures==null ? "中路练习区 · " : "三路推塔 · ")+Player.label,style);
         GUI.Label(new Rect(28,51,inside,44),"生命 "+Player.health.ToString("0")+" / "+Player.maxHealth.ToString("0")+"   击倒 "+Kills+"   死亡 "+PlayerDeaths,style);
         GUI.Label(new Rect(28,growth ? 96 : 81,inside,growth ? 35 : 50),Status,style);
-        GUI.Label(new Rect(28,133,inside,58),skills!=null ? "S 停止 · B 回泉水 · T 重新开局\nQ/W/E 技能 · F8 练习英雄" : structures==null ? "S 取消攻击 · B 回出生点 · T 重置练习\n技能尚未接入；练习敌人受击后会反击。" : "S 停止 · B 回泉水 · T 重新开局\n"+(effects!=null ? "Q 特效展示 · " : "")+"泉水为友军持续回血。",style);
+        GUI.Label(new Rect(28,133,inside,58),skills!=null ? "S 停止 · B 回泉水 · Tab 战绩\nQ/W/E 技能 · F8 练习英雄" : structures==null ? "S 取消攻击 · B 回出生点 · T 重置练习\n技能尚未接入；练习敌人受击后会反击。" : "S 停止 · B 回泉水 · Tab 战绩\n"+(effects!=null ? "Q 特效展示 · " : "")+"泉水为友军持续回血。",style);
         if(GUI.Button(new Rect(14,250,210,36),structures==null ? "重置练习（T）" : "重新开局（T）")) ResetRound();
         if(structures!=null) structures.DrawSummary();
     }
@@ -602,7 +635,7 @@ public sealed class CombatDemo : MonoBehaviour
         if(point.z<=0 || point.x<0 || point.x>Screen.width || point.y<0 || point.y>Screen.height || !unit.player && UnderPanel(point)) return;
         bool minion=unit.kind==CombatUnit.Kind.Minion;
         if((minion || unit.kind==CombatUnit.Kind.Monster) && !unit.Alive) return;
-        float width=minion ? 40 : 96,height=minion ? 4 : 7,x=point.x-width*.5f,y=Screen.height-point.y;
+        float width=minion ? 45 : unit.player ? 112 : 96,height=minion ? 5 : unit.player ? 10 : 7,x=point.x-width*.5f,y=Screen.height-point.y;
         if(healthLabel==null)healthLabel=new GUIStyle(GUI.skin.label) { fontSize=13,alignment=TextAnchor.MiddleCenter };
         var label=healthLabel;
         if(!minion) GUI.Label(new Rect(x-25,y-25,146,24),unit.Alive ? unit.label+(structures!=null && structures.IsProtected(unit) ? " · 保护" : "") :
@@ -612,8 +645,17 @@ public sealed class CombatDemo : MonoBehaviour
             if(control!="") GUI.Label(new Rect(x-25,y+9,146,22),control,label);
         }
         Color color=GUI.color; GUI.color=new Color(.12f,.12f,.12f,.9f); GUI.DrawTexture(new Rect(x,y,width,height),Texture2D.whiteTexture);
-        GUI.color=unit.team==2 ? new Color(1,.75f,.2f) : unit.team==0 ? new Color(.25f,.85f,.5f) : new Color(1,.25f,.25f);
-        GUI.DrawTexture(new Rect(x,y,width*unit.health/unit.maxHealth,height),Texture2D.whiteTexture); GUI.color=color;
+        if(unit.player || Player.actor && Player.actor.AttackTarget==unit){
+            GUI.color=unit.player ? new Color(1,.86f,.43f) : new Color(1,.51f,.23f);
+            GUI.DrawTexture(new Rect(x-2,y-2,width+4,height+4),Texture2D.whiteTexture);
+            GUI.color=new Color(.02f,.04f,.06f);
+            GUI.DrawTexture(new Rect(x,y,width,height),Texture2D.whiteTexture);
+        }
+        bool finish=minion && unit.team==1 && Player.Alive && unit.health<=ResolveDamage(Player,unit,skills ? skills.PreviewAuto() : Player.damage,0,null,true);
+        GUI.color=finish ? new Color(1,.84f,.25f) : unit.player ? new Color(.29f,1,.61f) : unit.team==2 ? new Color(1,.75f,.2f) : unit.team==0 ? new Color(.25f,.85f,.5f) : new Color(1,.25f,.25f);
+        GUI.DrawTexture(new Rect(x,y,width*unit.health/unit.maxHealth,height),Texture2D.whiteTexture);
+        if(finish)GUI.DrawTexture(new Rect(x-5,y-2,3,height+4),Texture2D.whiteTexture);
+        GUI.color=color;
     }
     void OnDestroy() { EndRound(); if(Map!=null) Map.Dispose(); if(lineMaterial!=null) Destroy(lineMaterial); }
 }

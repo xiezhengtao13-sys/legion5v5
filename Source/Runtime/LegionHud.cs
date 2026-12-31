@@ -46,7 +46,7 @@ public sealed partial class LegionMatch {
         developer=Choices(914,89,developer ? 1 : 0,new[]{"玩家","开发者"})==1;
     }
     public bool HudHit(Vector2 p) {
-        if(game.progression.ShopOpen || new Rect(14,142,300,65).Contains(p) || game.progression.HasPlan && new Rect(14,210,300,57).Contains(p))return true;
+        if(game.progression.ShopOpen || new Rect(14,142,300,65).Contains(p) || game.progression.HasPlan && new Rect(14,210,300,73).Contains(p))return true;
 #if UNITY_WEBGL
         if(WebPilot.Touch)return p.y<70 || p.x<320 && p.y<140 || p.x>1018 && p.y<310 ||
             p.y>580 || p.y>385 && p.x<330 || p.x>915 && p.y>328 || board && new Rect(335,144,640,410).Contains(p);
@@ -91,7 +91,7 @@ public sealed partial class LegionMatch {
         Text(new Rect(550,41,180,22),Enabled ? tiers[difficulty]+"   ·   第 "+game.structures.Waves+" 波" : "自由练习",13,soft);
         TravelControls(a);
         game.progression.PlanHud(p);
-        if(Enabled && Press(new Rect(1010,14,119,41),"战况  F9",soft))Toggle();
+        if(Enabled && Press(new Rect(1010,14,119,41),"战绩  Tab",soft))Toggle();
         if(Press(new Rect(1139,14,127,41),"暂停  Esc",soft))game.Pause(true,"button");
 #if UNITY_WEBGL
         if(WebPilot.Touch){
@@ -148,34 +148,44 @@ public sealed partial class LegionMatch {
         if(Press(new Rect(873,605,84,31),a.Travelling ? "取消" : "B 回城",gold)){
             if(a.Travelling)a.CancelTravel();else a.Recall();
         }
+        int suggest=SuggestedSkill(p);
         for(int i=0;i<3;i++) {
             float x=343+i*207;
             var skill=s.CurrentSkill(i);float cd=s.Remaining(i);
             string block=s.BlockReason(i);
             bool usable=cd<=0 && block.Length==0;
-            Rect cell=new Rect(x,637,154,59);
+            bool canLevel=p.CanUpgrade(i);
+            Rect cell=new Rect(x,637,canLevel ? 154 : 200,59);
             var tone=s.ArmedSlot==i ? gold : usable ? mint : cd>0 ? new Color(1,.64f,.32f) : soft;
             Box(cell,tone);
             if(skill.icon)GUI.DrawTexture(new Rect(x+4,644,44,44),skill.icon,ScaleMode.ScaleToFit);
             if(!usable)Fill(new Rect(x+4,644,44,44),new Color(.01f,.03f,.07f,.66f));
-            Text(new Rect(x+47,639,106,25),"QWE"[i]+"  "+ShortName(skill.name),16,Color.white);
+            float textWidth=cell.width-50;
+            string name=ShortName(skill.name);
+            Text(new Rect(x+48,638,textWidth,27),"QWE"[i]+"  "+name,name.Length>5 && canLevel ? 13 : 16,Color.white);
             string note=cd>0 ? "冷却 "+cd.ToString("0.0")+"s" : !usable ? block : s.ArmedSlot==i ? "瞄准中" : skill.charges>0 ? "可用 ×"+s.Charges(i) : "可用";
-            Text(new Rect(x+46,664,108,28),note,17,tone);
+            if(!canLevel && usable && skill.cost>0)note+="  ·  "+skill.cost.ToString("0")+" 消耗";
+            Text(new Rect(x+47,664,textWidth,28),note,16,tone);
+            if(cd>0)Bar(new Rect(x+3,692,cell.width-6,3),1-cd/Mathf.Max(.1f,skill.cooldown*a.CooldownMultiplier),tone);
             Text(new Rect(x+2,674,46,20),"Lv."+p.Rank(i),13,Color.white);
-            if(GUI.Button(cell,new GUIContent("",skill.description),GUIStyle.none) && usable) {
+            string tooltip=skill.name+"   ·   冷却 "+(skill.cooldown*a.CooldownMultiplier).ToString("0.#")+" 秒"+
+                (skill.range>0 ? "   ·   距离 "+skill.range.ToString("0.#") : "")+(skill.cost>0 ? "   ·   消耗 "+skill.cost.ToString("0.#") : "")+
+                "\n"+skill.description;
+            if(GUI.Button(cell,new GUIContent("",tooltip),GUIStyle.none) && usable) {
                 a.CancelTravel();game.Sight?.CancelEye();s.Arm(i);
             }
-            if(p.CanUpgrade(i)){
+            if(canLevel){
                 var up=new Rect(x+157,637,45,59);
-                Fill(up,gold);Text(up,"升级",17,ink);
+                if(suggest==i){Fill(up,gold);Text(up,"推荐\n升级",15,ink);}
+                else {Box(up,gold);Text(up,"升级",16,gold);}
                 if(GUI.Button(up,new GUIContent("","升级 "+skill.name+" · Ctrl + "+"QWE"[i]),GUIStyle.none))p.Upgrade(i);
             }
         }
         Bar(new Rect(342,699,615,3),p.NextExperience>0 ? (float)p.Experience/p.NextExperience : 1,gold);
         string tip=GUI.tooltip;
         if(!string.IsNullOrEmpty(tip)) {
-            Box(new Rect(331,497,638,93),line);
-            GUI.Label(new Rect(344,502,612,84),tip,new GUIStyle(GUI.skin.label){fontSize=15,wordWrap=true,alignment=TextAnchor.MiddleLeft});
+            Box(new Rect(331,462,638,128),line);
+            GUI.Label(new Rect(344,466,612,119),tip,new GUIStyle(GUI.skin.label){fontSize=15,wordWrap=true,alignment=TextAnchor.MiddleLeft});
         } else {
             string hint=s.ArmedSlot>=0 ? s.Message : p.ActiveLabel();
             if(s.ArmedSlot>=0){
@@ -184,8 +194,15 @@ public sealed partial class LegionMatch {
                     (guide.Distance>0 ? guide.Distance.ToString("0.0")+" 米   " : "")+"左键施放   右键取消";
                 else if(guide && !string.IsNullOrEmpty(guide.Reason))hint=guide.Reason+"   右键取消";
             }
-            if(p.SkillPoints>0 && s.ArmedSlot<0)hint="技能点 "+p.SkillPoints+"   ·   点击金色「升级」或按 Ctrl + Q / W / E";
-            if(string.IsNullOrEmpty(hint))hint="右键移动或攻击    Ctrl + Q/W/E 加点    M 全图    Tab 选人    F10 开发者";
+            if(suggest>=0 && s.ArmedSlot<0)hint="技能点 "+p.SkillPoints+"   ·   推荐升级 "+"QWE"[suggest]+"   "+ShortName(s.CurrentSkill(suggest).name)+"    按 U 加点";
+            if(s.ArmedSlot<0 && !string.IsNullOrEmpty(game.Feedback))hint=game.Feedback;
+            if(string.IsNullOrEmpty(hint)){
+                if(!u.Alive)hint="等待复活   ·   P 查看出装   ·   按住 Tab 查看战绩";
+                else if(game.selection.rig.Inspecting)hint="正在查看远处战场    ·    空格回到自己";
+                else if(sec<25 && Enabled)hint=Role+"出发   ·   右键移动和攻击   ·   A 攻击移动   ·   S 停止";
+                else if(sec<65)hint="敌方小兵金色血条提示可补刀   ·   右键点选小兵";
+                else hint="Shift + 技能键 瞄准    B 回城    P 出装    按住 Tab 查看战绩";
+            }
             Box(new Rect(331,563,638,29),line);
             Text(new Rect(334,564,632,27),hint,16,p.SkillPoints>0 ? gold : soft);
         }

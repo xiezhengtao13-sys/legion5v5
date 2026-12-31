@@ -88,7 +88,7 @@ public sealed class MapLoadoutSelection : MonoBehaviour
             nextPreview=Time.unscaledTime+.04f;
 #endif
         }
-        if(!automated && !MenuOpen && Input.GetKeyDown(KeyCode.Tab)) OpenMenu();
+        // Tab is a held scoreboard. Leaving a running match requires confirmation.
         if(!automated && MenuOpen && Input.GetKeyDown(KeyCode.Escape)) Application.Quit();
     }
 
@@ -329,6 +329,10 @@ public sealed class MapLoadoutSelection : MonoBehaviour
             bool interact=GUI.enabled;
             GUI.enabled=interact && !Loading;
 #endif
+            if(combat && combat.Legion!=null && !combat.Legion.developer){
+                if(Event.current.type!=EventType.Layout)
+                    combat.Legion.Draft(this,previewTexture,menuHeroes ??= loadouts.GroupBy(row=>row.heroId).Select(group=>group.First()).ToArray());
+            }else{
             GUI.Box(new Rect(150,40,980,640),"");
             GUI.Label(new Rect(185,65,860,45),L("选择英雄 · 皮肤 · 武器","Choose hero / skin / weapon"),title);
             if(combat && combat.Legion!=null) combat.Legion.Menu(button);
@@ -398,6 +402,7 @@ public sealed class MapLoadoutSelection : MonoBehaviour
             if(combat!=null && combat.skills!=null) GUI.Label(new Rect(620,583,470,26),"Q / W / E："+string.Join(" · ",Selected.skills.Select(s=>s.name)),label);
             else if(Selected.cast!=null && Selected.cast.prefab!=null) GUI.Label(new Rect(620,583,470,26),L("Q：特效展示","Q: effect showcase"),label);
             if(GUI.Button(new Rect(620,620,470,46),combat && combat.Legion!=null ? (combat.Legion.Enabled ? "开始 5v5 人机对战  ·  "+combat.Legion.Role : "进入自由练习") : L("进入 5v5 地图","Enter 5v5 map"),button)) EnterMap();
+            }
 #if UNITY_WEBGL && !UNITY_EDITOR
             GUI.enabled=interact;
             if(Loading || failure!="") {
@@ -411,7 +416,7 @@ public sealed class MapLoadoutSelection : MonoBehaviour
 #endif
         } else if(combat==null || !combat.Paused && combat.Map==null) {
             GUI.Label(new Rect(14,210,420,32),Selected.heroId+" / "+Selected.skinId+" / "+Selected.weaponId,label);
-            if(GUI.Button(new Rect(990,14,275,40),L("返回选择（Tab）","Choose loadout (Tab)"),button)) OpenMenu();
+            if(GUI.Button(new Rect(990,14,275,40),L("返回选择","Choose loadout"),button)) OpenMenu();
             GUI.Label(new Rect(990,60,275,70),L("F：总览  空格：跟随\n滚轮：缩放  Esc：暂停","F: overview  Space: follow\nWheel: zoom  Esc: pause"),label);
         }
         if(combat!=null) combat.DrawHud();
