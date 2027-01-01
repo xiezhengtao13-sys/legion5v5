@@ -198,13 +198,14 @@ const record=(elapsed,sample,extra={})=>window.recordMatch({trialSeconds:1800,el
 record(590,1,{stalls:1});record(591,1,{stalls:1});
 record(592,1,{playing:false,paused:true,pauseReason:"hidden",frames:0,fps:0});
 record(593,1,{playing:false,paused:true,pauseReason:"hidden",frames:0,fps:0});
-record(600,2,{slow:118,peakMs:599864,workMs:37,logicMs:12,brainMs:7,visionMs:1,gcOnPeak:2,units:112,fx:8});record(1800,3);
+record(600,2,{meanWork10:146,meanLogic10:14,slow:118,peakMs:599864,workMs:37,logicMs:12,brainMs:7,visionMs:1,gcOnPeak:2,units:112,fx:8});record(1800,3);
 assert(!el("reportOpen").hidden);el("reportOpen").onclick();
 assert.match(el("reportSummary").textContent,/暂停 1 次.*3 个采样窗口/);
 assert.match(el("reportEvents").textContent,/9:52 切到后台.*10:00 恢复/);
 assert.equal(el("reportBody").children[0].children[4].textContent,1);
 assert.equal(el("reportBody").children[1].children[3].textContent,118);
 assert.deepEqual(Array.from(el("reportBody").children[1].children,c=>c.textContent).slice(8,17),[599864,37,81,12,7,1,2,112,8]);
+assert.deepEqual(Array.from(el("reportBody").children[1].children,c=>c.textContent).slice(18,22),[600,45,14.6,1.4]);
 console.log("Passed: match report deduplication, pause causes and minute boundaries");
 
 el("reportDialog").close=()=>{el("reportDialog").open=false};

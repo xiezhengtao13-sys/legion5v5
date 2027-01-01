@@ -144,10 +144,11 @@ public sealed partial class HeroProgression : MonoBehaviour
     public bool Upgrade(int slot) {
         if(!CanUpgrade(slot)) { Message="技能点或英雄等级不足，或技能正在执行。";return false; }
         var s=Actor.Loadout.skills[slot];var data=Owner.Data.skills.First(d=>d.id==s.id);int next=ranks[slot]+1;
+        int previousCharges=s.charges;
         foreach(var e in data.ranks[next-1].entries) {
             var field=typeof(HeroSkills.Definition).GetField(e.field);if(field==null) throw new Exception("Unknown rank field "+e.field);
             field.SetValue(s,field.FieldType==typeof(int) ? (object)Mathf.RoundToInt(e.value) : e.value);
         }
-        ranks[slot]=next;SkillPoints--;Message=s.name+"升至 "+next+" 级";return true;
+        ranks[slot]=next;Actor.Skills.RankChanged(slot,previousCharges);SkillPoints--;Message=s.name+"升至 "+next+" 级";return true;
     }
 }

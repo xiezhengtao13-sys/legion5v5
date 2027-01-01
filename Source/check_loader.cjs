@@ -159,14 +159,23 @@ async function run(saver=false,desktop=false){
     }
     assert.equal(step(35,1),1280);
     assert.equal(step(60,1),1280);
+    assert.equal(step(44,1,31),1280);
+    assert.equal(step(44,1,31),1120);
+    assert.equal(step(60,10),1280);
+    assert.equal(step(60,8),1280);
     assert.equal(step(32,2),1120);
     assert.equal(step(25,2),960);
+    assert.equal(sent.at(-1),"quality,3");
+    assert.equal(step(44,1,36),960);
+    assert.equal(step(44,1,36),864);
+    assert.equal(step(49,4,33),864);
     assert.equal(sent.at(-1),"quality,3");
     assert.equal(step(14,2),800);
     assert.equal(sent.at(-1),"quality,1");
     assert.equal(step(30,9),800);
-    assert.equal(step(30,1),960);
+    assert.equal(step(30,1),864);
     assert.equal(sent.at(-1),"quality,3");
+    assert.equal(step(60,10),960);
     assert.equal(step(60,20),1280);
     assert.equal(sent.at(-1),"quality,0");
     assert.equal(step(60,8),1280);
@@ -176,7 +185,7 @@ async function run(saver=false,desktop=false){
     assert.equal(step(12,2),704);
     assert.equal(step(30,10),704);
     assert.equal(step(30,5),800);
-    assert.equal(step(60,45),1280);
+    assert.equal(step(60,60),1280);
     console.log("Passed: desktop pressure, callback work, emergency scaling and recovery backoff");
     for(const id of ["meter","quality","touch"]){
       focused=id;elements[id].events.click();await Promise.resolve();

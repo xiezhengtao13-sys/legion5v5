@@ -91,6 +91,12 @@ public sealed partial class LegionMatch {
         Text(new Rect(550,41,180,22),Enabled ? tiers[difficulty]+"   ·   第 "+game.structures.Waves+" 波" : "自由练习",13,soft);
         TravelControls(a);
         game.progression.PlanHud(p);
+        if(game.ShoppingTime){
+            Box(new Rect(430,77,420,60),gold);
+            Text(new Rect(434,78,412,30),"备战   "+Mathf.CeilToInt(game.BuySeconds)+" 秒后出发",20,gold);
+            Text(new Rect(434,106,412,26),"Y 快购    ·    P 打开商店    ·    首波兵线同步出发",15,soft);
+            Fill(new Rect(432,134,416*game.BuySeconds/10,3),mint);
+        }
         if(Enabled && Press(new Rect(1010,14,119,41),"战绩  Tab",soft))Toggle();
         if(Press(new Rect(1139,14,127,41),"暂停  Esc",soft))game.Pause(true,"button");
 #if UNITY_WEBGL
@@ -165,7 +171,9 @@ public sealed partial class LegionMatch {
             string name=ShortName(skill.name);
             Text(new Rect(x+48,638,textWidth,27),"QWE"[i]+"  "+name,name.Length>5 && canLevel ? 13 : 16,Color.white);
             string note=buffered ? (game.BufferedSkill==i ? "连招 1" : "连招 2") : cd>0 ? "冷却 "+cd.ToString("0.0")+"s" : !usable ? block : s.ArmedSlot==i ? "瞄准中" : skill.charges>0 ? "可用 ×"+s.Charges(i) : "可用";
-            if(!buffered && !canLevel && usable && skill.cost>0)note+="  ·  "+skill.cost.ToString("0")+" 消耗";
+            if(skill.charges>0 && !buffered && usable && s.Charges(i)<skill.charges)
+                note="可用 "+s.Charges(i)+"/"+skill.charges+" · "+s.NextCharge(i).ToString("0.0")+"s";
+            else if(!buffered && !canLevel && usable && skill.cost>0)note+="  ·  "+skill.cost.ToString("0")+" 消耗";
             Text(new Rect(x+47,664,textWidth,28),note,16,tone);
             if(cd>0)Bar(new Rect(x+3,692,cell.width-6,3),1-cd/Mathf.Max(.1f,skill.cooldown*a.CooldownMultiplier),tone);
             Text(new Rect(x+2,674,46,20),"Lv."+p.Rank(i),13,Color.white);

@@ -109,6 +109,7 @@ public sealed partial class HeroSkills {
             previousSlot=slot;stanceUntil=s.phase==0 ? Time.time+4 : 0;
             if(s.phase==0) ready[slot]=Time.time+.35f;
         }
+        if(s.id=="46603")chargeLevel=Mathf.Min(1,chargeLevel+1f/3);
         PassiveCast(s);
     }
     internal bool CheckRosterResult(Definition s,CombatUnit target) {

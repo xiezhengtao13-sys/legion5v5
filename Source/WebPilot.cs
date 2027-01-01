@@ -11,7 +11,7 @@ using Kind = CombatUnit.Kind;
 public sealed class WebPilot : MonoBehaviour {
     [DllImport("__Internal")] static extern void LegionFrame(string state);
     [DllImport("__Internal")] static extern double LegionPriorWork();
-    double lastTick,lastBrain,lastVision;
+    double lastTick,lastBrain,lastVision,workSum,logicSum;
     int lastGC=-1;
     int peakWork,peakLogic,peakBrain,peakVision,peakGC,peakAt;
     public static bool Touch {get; private set;}
@@ -51,7 +51,7 @@ public sealed class WebPilot : MonoBehaviour {
     }
     void DiscardTimings(){
         ignoreUntil=Time.unscaledTime+.45f;
-        Array.Clear(frameTimes,0,frameTimes.Length);samples=stalls=0;slowest=0;
+        Array.Clear(frameTimes,0,frameTimes.Length);workSum=logicSum=0;samples=stalls=0;slowest=0;
         frame.fps=frame.slow=frame.p95=frame.stalls=frame.frames=0;statAt=Time.unscaledTime;
     }
     void OnApplicationPause(bool paused){
@@ -135,7 +135,7 @@ public sealed class WebPilot : MonoBehaviour {
         public string why,loading,pauseReason;
         public int sample,collections,rounds,wins,cs,casts,groupTicks,focusTicks,ccDeferrals,peels,zonePlans;
         public int prepareMs,prepareWorst,openingMs,openingAt;
-        public int workMs,logicMs,brainMs,visionMs,gcOnPeak,peakMs;
+        public int workMs,logicMs,brainMs,visionMs,gcOnPeak,peakMs,meanWork10,meanLogic10;
         public string prepareStage;
         public bool natural;
         public bool paused,checking,legion;
@@ -344,17 +344,20 @@ public sealed class WebPilot : MonoBehaviour {
         float now=Time.unscaledTime;
         if(!playing || now<ignoreUntil){
             if(samples!=0)Array.Clear(frameTimes,0,frameTimes.Length);
-            samples=stalls=0;slowest=0;statAt=now;frame.fps=frame.slow=frame.p95=frame.stalls=frame.frames=0;
+            workSum=logicSum=0;samples=stalls=0;slowest=0;statAt=now;frame.fps=frame.slow=frame.p95=frame.stalls=frame.frames=0;
         }
         else {
             if(trial && Time.time-trialStart<60){
                 int delta=Mathf.RoundToInt(Time.unscaledDeltaTime*1000);
                 if(delta>frame.openingMs){frame.openingMs=delta;frame.openingAt=Mathf.RoundToInt((Time.time-trialStart)*1000);}
             }
-            if(Time.unscaledDeltaTime>slowest){
+            double work=0;
 #if UNITY_WEBGL && !UNITY_EDITOR
-                peakWork=(int)Math.Round(LegionPriorWork());
+            if(trial || Time.unscaledDeltaTime>slowest)work=LegionPriorWork();
 #endif
+            workSum+=work;logicSum+=lastTick;
+            if(Time.unscaledDeltaTime>slowest){
+                peakWork=(int)Math.Round(work);
                 peakLogic=(int)Math.Round(lastTick);
                 peakBrain=(int)Math.Round(lastBrain);
                 peakVision=(int)Math.Round(lastVision);
@@ -368,6 +371,9 @@ public sealed class WebPilot : MonoBehaviour {
                 int rank=Mathf.CeilToInt(samples*.95f);
                 for(int i=0;i<frameTimes.Length;i++)if((rank-=frameTimes[i])<=0){frame.p95=i;break;}
                 Array.Clear(frameTimes,0,frameTimes.Length);
+                frame.meanWork10=(int)Math.Round(workSum*10/samples);
+                frame.meanLogic10=(int)Math.Round(logicSum*10/samples);
+                workSum=logicSum=0;
                 frame.sample++;frame.collections=GC.CollectionCount(0);
                 frame.workMs=peakWork;frame.logicMs=peakLogic;frame.brainMs=peakBrain;
                 frame.visionMs=peakVision;frame.gcOnPeak=peakGC;frame.peakMs=peakAt;
@@ -434,7 +440,7 @@ public sealed class WebPilot : MonoBehaviour {
                 frame.blocked[i]=game.skills.BlockReason(i);frame.skill[i]=s.name;frame.rank[i]=p.Rank(i);
                 frame.charges[i]=s.charges>0 ? game.skills.Charges(i) : -1;
                 frame.cost[i]=game.skills.Mana<s.cost ? 1 : 0;
-                frame.cooldown[i]=s.restored && p.Level<s.required ? -s.required :
+                frame.cooldown[i]=game.skills.LevelLocked(s) ? -s.required :
                     Mathf.CeilToInt(game.skills.Remaining(i)*10);
                 frame.plus[i]=p.CanUpgrade(i);
             }

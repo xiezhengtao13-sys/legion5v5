@@ -69,7 +69,7 @@ public sealed class BattleStructures : MonoBehaviour
             unit.damage=fountain ? rules.fountainDamage : rules.towerDamage;
             unit.range=fountain ? rules.fountainRadius : rules.towerRange;
             unit.interval=fountain ? rules.fountainInterval : rules.towerInterval;
-            unit.canRespawn=unit.kind==CombatUnit.Kind.Barracks; unit.aimHeight=tower ? 3 : fountain ? 1.5f : 1.1f; unit.shotSpeed=tower ? 4 : 18;
+            unit.canRespawn=false; unit.aimHeight=tower ? 3 : fountain ? 1.5f : 1.1f; unit.shotSpeed=tower ? 4 : 18;
             float radius=tower ? 1.2f : 2;
             unit.targetCollider.radius=radius; unit.targetCollider.height=tower ? 5 : 3; unit.targetCollider.center=Vector3.up*unit.targetCollider.height*.5f;
             unit.ring=combat.CreateRing(definition.label,fountain ? rules.fountainRadius : radius+.3f,parent);
@@ -131,13 +131,7 @@ public sealed class BattleStructures : MonoBehaviour
         if(MatchEnded) return;
         foreach(var building in buildings) {
             var unit=building.unit;
-            if(!unit.Alive) {
-                if(unit.canRespawn && Time.time>=unit.respawnAt) {
-                    unit.visual.SetActive(true); unit.Revive(); building.solid.enabled=true; building.obstacle.enabled=true;
-                    unit.Pose("stand_1",true,true);
-                }
-                continue;
-            }
+            if(!unit.Alive)continue;
             if(unit.kind==CombatUnit.Kind.Fountain) {
                 var center=unit.transform.position;
                 foreach(var target in combat.World)
@@ -153,6 +147,7 @@ public sealed class BattleStructures : MonoBehaviour
             }
             combat.ResolveWindup(unit);
         }
+        if(combat.ShoppingTime)return;
         if(Scheduled) AdvanceBirths(Time.time-StartedAt);
         else if(Time.time>=NextWaveAt) { SpawnWave(); NextWaveAt=Time.time+rules.waveInterval; }
         for(int i=soldiers.Count-1;i>=0;i--) {
@@ -303,7 +298,7 @@ public sealed class BattleStructures : MonoBehaviour
         var building=buildings.FirstOrDefault(b=>b.unit==unit);
         if(building==null) return;
         unit.visual.SetActive(false); if(building.solid!=null) building.solid.enabled=false; if(building.obstacle!=null) building.obstacle.enabled=false;
-        if(unit.kind==CombatUnit.Kind.Barracks) unit.respawnAt=Time.time+rules.barracksRespawn;
+        if(unit.kind==CombatUnit.Kind.Barracks) unit.respawnAt=float.PositiveInfinity;
         if(unit.kind==CombatUnit.Kind.Crystal && !MatchEnded) {
             MatchEnded=true; Winner=1-unit.team; ResultCount++; combat.FreezeHeroes();
             foreach(var soldier in soldiers) { soldier.unit.pendingTarget=null; if(soldier.agent.enabled && soldier.agent.isOnNavMesh) { soldier.agent.isStopped=true; soldier.agent.velocity=Vector3.zero; } }

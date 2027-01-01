@@ -34,7 +34,8 @@ using UnityEngine;
     [Serializable] public class Icon { public float x,y,width,height;public Rect Rect { get { return new Rect(x,y,width,height); } } }
     [Serializable] public class Item {
         public string id,name,category;public int cost,sell;public string[] ingredients;public Modifier[] modifiers;public Icon iconRect;
-        public string Description { get { return string.Join(" · ",modifiers.Select(m=>StatLabel(m.field,m.value))); } }
+        [NonSerialized] string description;
+        public string Description=>description ??= string.Join(" · ",modifiers.Select(m=>StatLabel(m.field,m.value)));
         static string StatLabel(string key,float value) {
             string name=key=="tenacity" ? "韧性" : key=="healing" ? "治疗增幅" : key=="damage" ? "攻击" : key=="ap" ? "法强" : key=="health" ? "生命" : key=="mana" ? "法力" : key=="armor" ? "护甲" : key=="magicResist" ? "魔抗" : key=="attackSpeed" ? "攻速" : key=="moveSpeed" || key=="movePercent" ? "移速" : key=="cooldown" ? "冷却" : key=="crit" ? "暴击" : key=="critDamage" ? "暴伤" : key=="lifesteal" ? "吸血" : key=="spellVamp" ? "法术吸血" : key.StartsWith("armorPen") ? "物穿" : key.StartsWith("magicPen") ? "法穿" : key.StartsWith("healthRegen") ? "回血/秒" : "回蓝/秒";
             bool percent=key.EndsWith("Percent") || new[]{"healing","tenacity","attackSpeed","movePercent","cooldown","crit","critDamage","lifesteal","spellVamp"}.Contains(key);

@@ -71,6 +71,10 @@ public sealed partial class CombatDemo : MonoBehaviour
     int round;
     bool automated;
     public BattleMap Map { get; private set; }
+    // Map 7's first wave is scheduled ten seconds after deployment.
+    internal float BuySeconds=>RoundActive && structures && Legion!=null && Legion.Enabled && !automated ?
+        Mathf.Max(0,10-(Time.time-structures.StartedAt)) : 0;
+    internal bool ShoppingTime=>BuySeconds>0;
     public bool Paused { get; private set; }
     float savedTimeScale;
     public string PauseReason {get;private set;}="";
@@ -349,7 +353,15 @@ public sealed partial class CombatDemo : MonoBehaviour
             if(Input.GetKeyDown(KeyCode.B)||Input.GetKeyDown(KeyCode.D)||Input.GetKeyDown(KeyCode.F)||
                Input.GetKeyDown(KeyCode.Z)||Input.GetKeyDown(KeyCode.S))ClearOrders();
             if(progression!=null && progression.Enabled && Input.GetKeyDown(KeyCode.P))progression.SetShop(!progression.ShopOpen);
-            if(!progression || !progression.ShopOpen) {
+            if(ShoppingTime){
+                if(Input.GetKeyDown(KeyCode.Y))progression.QuickBuy(traveler.Progression);
+                if(Input.GetKeyDown(KeyCode.F9))Legion.Toggle();
+                if(Input.GetKeyDown(KeyCode.G))Sight?.Buy(traveler);
+                DropInput();
+            }else if(progression && progression.ShopOpen){
+                if(Input.GetKeyDown(KeyCode.Y))progression.QuickBuy(traveler.Progression);
+                if(Input.GetKeyDown(KeyCode.G))Sight?.Buy(traveler);
+            }else {
             if(Input.GetKeyDown(KeyCode.Y) && progression && progression.Enabled && traveler.Progression)
                 progression.QuickBuy(traveler.Progression);
             if(Input.GetKeyDown(KeyCode.B)){attackWalking=false;traveler.Recall();}
@@ -422,7 +434,7 @@ public sealed partial class CombatDemo : MonoBehaviour
             FlushOrder();FinishSingleAttack();
             if(holdA)TickStride(skills && !skills.PointerOverHud(Input.mousePosition));
         }
-        if(attackWalking)TickAttackMove();
+        if(attackWalking && !ShoppingTime)TickAttackMove();
         double deciding=Time.realtimeSinceStartupAsDouble;
         Legion?.Tick();
         decisionMs=1000*(Time.realtimeSinceStartupAsDouble-deciding);
@@ -481,7 +493,7 @@ public sealed partial class CombatDemo : MonoBehaviour
             if(unit.attackKey>0) unit.strikeAt=Time.time+(unit.motionUntil-Time.time)*unit.attackKey;
         }
         if(unit.actor && unit.actor.Skills && unit.actor.Skills.TimeAttack(clip)) return;
-        if(effects!=null && unit.actor!=null) { var loadout=unit.actor.Loadout;effects.OnUnit(unit.shots%2==1 && loadout.muzzle2!=null ? loadout.muzzle2 : loadout.muzzle,unit); }
+        if(effects!=null && unit.actor!=null) { var loadout=unit.actor.Loadout;effects.Muzzle(unit.shots%2==1 && loadout.muzzle2!=null ? loadout.muzzle2 : loadout.muzzle,unit); }
     }
     public void ResolveWindup(CombatUnit unit)
     {
@@ -516,7 +528,7 @@ public sealed partial class CombatDemo : MonoBehaviour
 #if UNITY_WEBGL
         // Keep flight, interception and hit callbacks intact for distant attacks.
         // A pooled line remains available if the camera catches up to the shot.
-        if(detailed && WebPilot.Economy && WebPilot.View && !skillRound){
+        if(detailed && !unit.player && WebPilot.View && !skillRound){
             var v=WebPilot.View.WorldToViewportPoint(position);
             if(v.z<0 || v.x<-.4f || v.x>1.4f || v.y<-.45f || v.y>1.45f)detailed=false;
         }
@@ -691,6 +703,7 @@ public sealed partial class CombatDemo : MonoBehaviour
             string caption=number.caption ??= number.cue==0 ? (number.critical ? "暴击 -" : "-")+number.amount.ToString("0")+(number.hits>1 ? " ("+number.hits+"段)" : "") :
                 number.cue==63050 ? "重伤" : number.cue==63020 ? "法术吸收" :
                 number.cue==63006 ? "生命流失" : number.cue==63017 ? "燃烧" : "减速";
+            numberStyle.fontSize=number.critical ? 22 : number.tone==0 && number.cue==0 ? 15 : 18;
             var original=numberStyle.normal.textColor;
             var box=DamageBox(point,caption.Length);
             if(box.y<0 || UnderPanel(new Vector3(box.center.x,Screen.height-box.center.y,0)))continue;
@@ -698,7 +711,7 @@ public sealed partial class CombatDemo : MonoBehaviour
             numberStyle.normal.textColor=Color.black;
             GUI.Label(box,caption,numberStyle);
             box.y-=2;
-            numberStyle.normal.textColor=number.cue==-1 ? new Color(1,.84f,.24f) :
+            numberStyle.normal.textColor=number.cue==-1 ? new Color(1,.84f,.24f) : number.critical && number.tone==2 ? new Color(1,.55f,.13f) :
                 number.cue==0 ? (number.tone==1 ? new Color(1,.38f,.32f) : number.tone==2 ? new Color(1,.75f,.4f) :
                 number.tone==3 ? new Color(.47f,.85f,1) : number.tone==4 ? Color.white : new Color(.82f,.86f,.92f,.77f)) : (number.cue==63050 || number.cue==63017 || number.cue==63006) ? new Color(1,.47f,.35f) : new Color(.45f,.93f,1);
             GUI.Label(box,caption,numberStyle);
@@ -795,7 +808,19 @@ public sealed partial class CombatDemo : MonoBehaviour
             GUI.color=new Color(.02f,.04f,.06f);
             GUI.DrawTexture(new Rect(x,y,width,height),Texture2D.whiteTexture);
         }
-        bool finish=minion && unit.team==1 && Player.Alive && InRange(Player,unit) && LastHitMargin(unit)<=0;
+        // Cache only the visual hint. C always evaluates the live damage and flight data.
+        bool candidate=minion && unit.team==1 && Player.Alive;
+        if(candidate && Time.time>=unit.finisherAt){
+            unit.finisherAt=Time.time+.065f;
+            unit.lastHitReady=InRange(Player,unit) && LastHitMargin(unit)<=0;
+        }
+        bool finish=candidate && unit.lastHitReady;
+        if(unit.actor && unit.Alive && unit.lossUntil>Time.time && unit.recentLoss>unit.health){
+            float tail=Mathf.Clamp01((unit.lossUntil-Time.time)/.26f);
+            GUI.color=new Color(1,.82f,.47f,.92f*tail);
+            GUI.DrawTexture(new Rect(x+width*unit.health/unit.maxHealth,y,
+                width*(unit.recentLoss-unit.health)/unit.maxHealth*tail,height),Texture2D.whiteTexture);
+        }
         if(unit.player && unit.WindingUp){
             GUI.color=new Color(.04f,.08f,.13f,.95f);
             GUI.DrawTexture(new Rect(x,y+height+3,width,4),Texture2D.whiteTexture);

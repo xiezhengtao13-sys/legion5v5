@@ -267,7 +267,19 @@ internal sealed partial class LegionBrain {
         var s=actor.Loadout.skills[slot];
         if(!skills.BotRepeat(slot) && skills.Mana<s.cost || t.kind!=Kind.Hero && slot==2)return false;
         float reach=distance>0 ? distance : s.range>0 ? s.range : Mathf.Max(s.radius,u.range);
-        if(s.mode=="global")reach=15;
+        if(skills.LevelLocked(s))return false;
+        if(s.mode=="global"){
+            // Save the team-wide strike for a finisher or a real engagement.
+            reach=15;
+            bool finish=false;int engaged=0;
+            foreach(var other in game.Heroes){
+                var victim=other.Unit;
+                if(victim.team==team || !victim.Alive || !game.Seen(team,victim) || victim.Stasis)continue;
+                if(victim.health<=s.baseDamage*.72f && game.IncomingBasic(victim,team,.35f,null)<victim.health)finish=true;
+                if(other.AttackTarget && other.AttackTarget.actor || Range(victim)<8)engaged++;
+            }
+            if(!finish && engaged<2 && t.health>t.maxHealth*.35f)return false;
+        }
         if(s.mode=="spin" || s.mode=="storm" || s.mode=="blades" || s.mode=="cleave" || s.mode=="double")reach=Mathf.Max(2,s.radius);
         if(Range(t)>reach+.35f)return false;
         var aim=t.transform.position;
@@ -277,6 +289,8 @@ internal sealed partial class LegionBrain {
             (s.control>.05f || s.root>.05f || s.fear>.05f) && t.health>u.damage*1.2f;
         float delay=Mathf.Clamp(s.warmup,0,.6f);
         if(chain && match.SaveControl(t,delay))return false;
+        if(Tier==2 && t.actor && !skills.BotRepeat(slot) && slot==2 && s.mode!="global" &&
+           t.health<=game.IncomingBasic(t,team,Mathf.Clamp(delay+.1f,.2f,.5f),null))return false;
         bool grouped=Tier==2 && !aimAt.HasValue && t.actor && s.mode=="zone" && s.radius>0 &&
             s.range>0 && !skills.BotRepeat(slot) && GroupAim(t,s,ref aim);
         if(!actor.Cast(slot,aimAt ?? aim,t))return false;
@@ -341,6 +355,7 @@ internal sealed partial class LegionBrain {
         if(role==3 && u.WindingUp && !u.AttackLocked && now>=u.tauntUntil && YieldToLaner(u.pendingTarget))
             actor.Stop();
         if(u.AttackLocked || now<u.tauntUntil || skills.Busy || skills.Channeling || skills.Spinning || skills.Dashing || u.WindingUp)return;
+        if(game.ShoppingTime){Shop();state="备战";return;}
         if(role==4)TrackFarm();
         Grow();
         bool home=game.progression.InShop(u);

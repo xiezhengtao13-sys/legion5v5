@@ -24,7 +24,7 @@ public sealed partial class HeroActor {
         if(Travelling)Feedback("吟唱中断");
         finishAt=0;TravelAim=0;tower=null;ward=null;
     }
-    bool Available()=>Active && !Combat.Paused && Unit.Alive && Navigable && !Unit.MovementLocked && !Unit.AttackLocked &&
+    bool Available()=>Active && !Combat.ShoppingTime && !Combat.Paused && Unit.Alive && Navigable && !Unit.MovementLocked && !Unit.AttackLocked &&
         Time.time>=Unit.tauntUntil && Time.time>=Unit.silenceUntil &&
         (!Skills || !Skills.Dashing && !Skills.Channeling && !Skills.Busy && !Skills.Spinning && !Skills.LockRecall);
     public void AimTravel(int mode){

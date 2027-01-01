@@ -76,6 +76,7 @@ public sealed partial class CombatUnit : MonoBehaviour
     public void Initialize(CombatDemo host,bool isPlayer,int side,string name,GameObject model,Vector3 position,
                            float hp,float attack,float attackRange,float attackInterval)
     {
+        recentLoss=lossUntil=0;
         owner=host; player=isPlayer; team=side; label=name; visual=model; spawn=position;
         stats=null;rewardGold=rewardExperience=0;markerHeight=0;neutralReturning=false;actor=null;
         owner.World.Register(this);lastAttacker=null;
@@ -101,7 +102,7 @@ public sealed partial class CombatUnit : MonoBehaviour
         if(restart)state.time=0;
         float fade=.08f;
         if(actor){
-            if(name=="run")fade=.055f;
+            if(name=="run")fade=player ? .04f : .055f;
             else if(name=="stand")fade=.10f;
             else if(restart)fade=Mathf.Clamp(interval*.065f,.025f,.065f);
         }
@@ -125,7 +126,12 @@ public sealed partial class CombatUnit : MonoBehaviour
         if(defender) amount=defender.DefendGear(source,amount,damageType,basic);
         if(actor && actor.Skills && amount>=health) amount=actor.Skills.AfterShields(amount);
         if(amount<=0) return false;
-        float received=Mathf.Min(health,amount); health-=received; hitsReceived++;
+        float received=Mathf.Min(health,amount);
+        if(actor){
+            recentLoss=Mathf.Max(health,Time.time<lossUntil ? recentLoss : 0);
+            lossUntil=Time.time+.38f;
+        }
+        health-=received; hitsReceived++;
         if(defender) defender.AfterGearDamage(source);
         if(damageType==0 && source.actor && source.actor.Progression) source.actor.Progression.PhysicalContact(this);
         if(source.actor && source.actor.Progression) source.actor.Progression.Contact(this,damageType,skill);
@@ -175,6 +181,9 @@ public sealed partial class CombatUnit : MonoBehaviour
     }
     GameObject lastVisual;
     LineRenderer tinted;int lastTint=-1;
+    internal float recentLoss,lossUntil;
+    internal float finisherAt;
+    internal bool lastHitReady;
     public void DirtyRenderers(){partsDirty=true;}
     void OnTransformChildrenChanged(){partsDirty=true;}
     void LateUpdate()

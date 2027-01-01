@@ -73,7 +73,14 @@ public sealed partial class HeroSkills : MonoBehaviour
     CombatUnit player { get { return Actor!=null ? Actor.Unit : null; } }
     string hero { get { return loadout.heroId; } }
     bool Active { get { return Actor!=null && Actor.Active && player.Alive; } }
-    public float Remaining(int slot) { RefreshCharges();return Mathf.Max(0,(loadout!=null && loadout.skills[slot].charges>0 && chargeCounts[slot]==0 ? Mathf.Max(ready[slot],chargeAt[slot]) : ready[slot])-Time.time); }
+    public float Remaining(int slot) {
+        if(loadout==null)return 0;
+        RefreshCharge(slot);
+        float until=ready[slot];
+        if(loadout.skills[slot].charges>0 && stock[slot].count<=0)until=Mathf.Max(until,stock[slot].next);
+        return Mathf.Max(0,until-Time.time);
+    }
+    internal bool LevelLocked(Definition s)=>Actor.Progression && Actor.Progression.Level<s.required;
     public IEnumerable<CombatUnit> Targets() { return combat.World.Units; }
     bool Enemy(CombatUnit u,bool allowInvisible=false) {
         return u!=null && u.Alive && u.team!=player.team && (u.kind==CombatUnit.Kind.Hero || u.kind==CombatUnit.Kind.Minion || u.kind==CombatUnit.Kind.Monster) &&
@@ -85,6 +92,10 @@ public sealed partial class HeroSkills : MonoBehaviour
         if(Restored && loadout.skills[0].bodyRadius>0) player.targetCollider.radius=loadout.skills[0].bodyRadius;
         baseSpeed=Actor.Agent.speed;baseInterval=player.interval;Mana=Actor.MaxMana;
         player.armor=Actor.BaseArmor;player.magicResist=Actor.BaseMagicResist;Casts=DamageEvents=SpinTicks=MovingShots=0;
+        // The first ten loadouts predate the rank table's required field.
+        // Preserve explicit level-zero form switches such as 48604.
+        if(Actor.Progression && !Restored && loadout.skills.Length==3 && loadout.skills[2].required==0)
+            loadout.skills[2].required=4;
         InitializeCharges();
         Message="鼠标指定目标或方向。";
     }
@@ -125,7 +136,8 @@ public sealed partial class HeroSkills : MonoBehaviour
     public string BlockReason(int slot) {
         if(!Active)return "阵亡";
         var s=CurrentSkill(slot);
-        if(s.restored && Actor.Progression && Actor.Progression.Level<s.required)return s.required+"级解锁";
+        if(LevelLocked(s))return s.required+"级解锁";
+        if(combat.ShoppingTime)return "备战中";
         if(Dashing || Busy || Spinning || Channeling)return "施法中";
         if(player.AttackLocked || Time.time<player.tauntUntil)return "受控";
         if(Time.time<player.silenceUntil)return "沉默";
@@ -186,22 +198,24 @@ public sealed partial class HeroSkills : MonoBehaviour
     }
     public bool Cast(int slot,Vector3 aim,CombatUnit selected=null) {
         if(!Active || slot<0 || slot>=loadout.skills.Length) return false;
+        if(combat.ShoppingTime){Message="备战中";return false;}
         var s=CurrentSkill(slot).Copy();
         if(s.restored && IsRepeat(slot) && !RepeatExists(s.id)) { Message="目标已消失";return false; }
         if(Restored && Has("50404")) { Message="真身期间无法施法";return false; }
         if(Dashing || Busy || Spinning || Channeling || player.AttackLocked || Time.time<player.silenceUntil || Time.time<player.tauntUntil) { Message="当前状态无法施法。";return false; }
         if(s.restored && slot==1 && (hero=="437" || hero=="469") && Has(s.id)) { ends[s.id]=0;ready[slot]=Time.time+s.cooldown*Actor.CooldownMultiplier;Message="已关闭 "+s.name;ArmedSlot=-1;return true; }
         if(Remaining(slot)>0) { Message=s.name+"冷却中。";return false; }
-        if(s.restored && Actor.Progression.Level<s.required) { Message=s.required+" 级解锁";return false; }
+        if(LevelLocked(s)) { Message=s.required+" 级解锁";return false; }
         if(s.restored && IsRepeat(slot)) s.cost=RepeatCost(s.id);
         if(Mana+.001f<s.cost) { Message=ResourceLabel+"不足。";return false; }
         Vector3 direction,destination;CombatUnit target;string reason;
         if(!TryAim(slot,aim,selected,out direction,out destination,out target,out reason)) { Message=reason;return false; }
+        if(!ConsumeSkill(slot,s)){Message="充能中";return false;}
         ArmedSlot=-1;var origin=player.transform.position;
         if(s.id=="41904") bearFocus=Actor.AttackTarget;
         Actor.Stop();movement++;int token=epoch,moveToken=movement;
         combat.Sight?.Expose(player);
-        Mana-=s.cost;ConsumeSkill(slot,s);if(Actor.Progression) Actor.Progression.SkillUsed(s.id);Casts++;Message=s.name;
+        Mana=Mathf.Max(0,Mana-s.cost);if(Actor.Progression) Actor.Progression.SkillUsed(s.id);Casts++;Message=s.name;
         if(s.restored) { RosterCast(slot,s);Tune(s); }
         player.transform.rotation=Quaternion.LookRotation(direction);Actor.Agent.updateRotation=false;
         s.castId=CombatUnit.NewCast();s.startTime=Time.time;
@@ -428,7 +442,7 @@ public sealed partial class HeroSkills : MonoBehaviour
         for(int i=0;i<loadout.skills.Length;i++) {
             var s=CurrentSkill(i);float left=Remaining(i);bool before=GUI.enabled;
             bool toggle=s.restored && i==1 && (hero=="437" || hero=="469") && Has(s.id);
-            bool locked=s.restored && Actor.Progression.Level<s.required;
+            bool locked=LevelLocked(s);
             GUI.enabled=Active && !Busy && !Channeling && !Spinning && (toggle || left<=0 && !locked && Mana>=s.cost);
             var rect=new Rect(350+i*195,607,Actor.Progression!=null ? 151 : 185,60);
             var content=new GUIContent(("QWE"[i])+"  "+s.name+(Actor.Progression!=null ? " R"+Actor.Progression.Rank(i) : "")+"\n"+(s.charges>0 ? Charges(i)+"/"+s.charges+" 箭 · "+(NextCharge(i)>0 ? NextCharge(i).ToString("0.0")+" 秒" : "法力 "+s.cost.ToString("0")) : left>0 ? left.ToString("0.0")+" 秒" : "蓝 "+s.cost.ToString("0")+" · CD"+(s.cooldown*Actor.CooldownMultiplier).ToString("0.#")),s.description);

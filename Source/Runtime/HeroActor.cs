@@ -47,11 +47,12 @@ public sealed partial class HeroActor : MonoBehaviour,IHeroCommands
             Progression=GetComponent<HeroProgression>() ?? gameObject.AddComponent<HeroProgression>();Progression.Initialize(this,combat.progression);
         }
         if(unit.player && combat.structures){
-            agent.acceleration=Mathf.Max(agent.acceleration,65);
-            agent.angularSpeed=Mathf.Max(agent.angularSpeed,960);
+            agent.acceleration=Mathf.Max(agent.acceleration,82);
+            agent.angularSpeed=Mathf.Max(agent.angularSpeed,1200);
             agent.stoppingDistance=Mathf.Min(agent.stoppingDistance,.12f);
         }
         if(Skills!=null) Skills.Bind(this);
+        if(!Application.isBatchMode && combat.structures)DressHero();
     }
     static MapLoadoutSelection.Loadout Snapshot(MapLoadoutSelection.Loadout s) {
         return new MapLoadoutSelection.Loadout {
@@ -71,12 +72,12 @@ public sealed partial class HeroActor : MonoBehaviour,IHeroCommands
         Agent.isStopped=false;return true;
     }
     public bool MoveTo(Vector3 point) {
-        if(!Active || !Unit.Alive || Skills!=null && !Skills.MovementAllowed || Unit.MovementLocked || Time.time<Unit.tauntUntil) return false;
+        if(!Active || Combat.ShoppingTime || !Unit.Alive || Skills!=null && !Skills.MovementAllowed || Unit.MovementLocked || Time.time<Unit.tauntUntil) return false;
         if(!SetPath(point)) return false;
         Stop(false);return true;
     }
     public bool Attack(CombatUnit target) {
-        if(!Active || !Unit.Alive || Skills!=null && Skills.LockMove || target==null || !target.Alive || !Combat.Seen(Unit.team,target) || !Combat.CanDamage(Unit,target) ||
+        if(!Active || Combat.ShoppingTime || !Unit.Alive || Skills!=null && Skills.LockMove || target==null || !target.Alive || !Combat.Seen(Unit.team,target) || !Combat.CanDamage(Unit,target) ||
             Time.time<Unit.tauntUntil && Unit.controlSource!=target) return false;
         if(AttackTarget!=target) Stop();AttackTarget=target;pathAt=0;return true;
     }
@@ -126,8 +127,9 @@ public sealed partial class HeroActor : MonoBehaviour,IHeroCommands
             Unit.Pose(moving ? "run" : "stand",true);
         }
     }
-    public void OnDeath() { Deaths++;Stop();if(Progression!=null) Progression.OnDeath();if(Skills!=null) Skills.OnDeath();Combat.ClearProjectiles(Unit); }
+    public void OnDeath() { if(contact)contact.enabled=false;Deaths++;Stop();if(Progression!=null) Progression.OnDeath();if(Skills!=null) Skills.OnDeath();Combat.ClearProjectiles(Unit); }
     public void OnRevive() {
+        if(contact)contact.enabled=true;
         Revivals++;AttackTarget=null;pathAt=0;
         if(Agent!=null && Agent.enabled) {
             if(!Agent.Warp(Unit.spawn)) throw new Exception("Hero respawn is outside navigation");Halt();
@@ -135,6 +137,6 @@ public sealed partial class HeroActor : MonoBehaviour,IHeroCommands
         if(Skills!=null) Skills.OnRevive();
     }
     public void Freeze() { Stop();if(Skills!=null) Skills.End(); }
-    public void Shutdown() { Freeze();Ready=false; }
+    public void Shutdown() { if(contact)contact.enabled=false;Freeze();Ready=false; }
     void OnDisable() { if(Ready) Shutdown(); }
 }

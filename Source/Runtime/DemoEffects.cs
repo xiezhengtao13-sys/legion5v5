@@ -53,13 +53,15 @@ public sealed class DemoEffects : MonoBehaviour
         foreach(var system in emitters) {
             var main=system.main;main.stopAction=ParticleSystemStopAction.None;
 #if UNITY_WEBGL
-            if(!WebPilot.Economy && !sustain && instances.Count>=18 && main.maxParticles>80){
+            bool personal=attached && attached.player;
+            if(!personal && !sustain && !main.loop)main.cullingMode=ParticleSystemCullingMode.Pause;
+            if(!WebPilot.Economy && !personal && !sustain && instances.Count>=14 && main.maxParticles>80){
                 main.maxParticles=Mathf.Clamp(main.maxParticles*3/4,64,140);
                 var emissionBudget=system.emission;
                 emissionBudget.rateOverTimeMultiplier*=.78f;
             }
             if(WebPilot.Economy && main.maxParticles>24) {
-                bool heavy=WebPilot.Saver || instances.Count>=12;
+                bool heavy=WebPilot.Saver || !personal && instances.Count>=12;
                 main.maxParticles=heavy ? Mathf.Clamp(main.maxParticles/2,12,40) : Mathf.Clamp(main.maxParticles*2/3,24,80);
                 var emissionBudget=system.emission;
                 emissionBudget.rateOverTimeMultiplier*=heavy ? .44f : .72f;
@@ -93,6 +95,16 @@ public sealed class DemoEffects : MonoBehaviour
         // The projectile controller owns retirement. Native one-shot emitters otherwise
         // disappear while a slower homing shot is still travelling.
         var root=Play(spec,position,rotation,null,float.PositiveInfinity,true);if(root!=null && tower) TowerProjectiles++;return root;
+    }
+    public void Muzzle(Spec spec,CombatUnit unit) {
+        if(spec==null || !spec.prefab)return;
+#if UNITY_WEBGL
+        if(!unit.player && WebPilot.View){
+            var v=WebPilot.View.WorldToViewportPoint(unit.transform.position);
+            if(v.z<=0 || v.x<-.22f || v.y<-.26f || v.x>1.22f || v.y>1.26f)return;
+        }
+#endif
+        OnUnit(spec,unit);
     }
     int impactFrame,impactsThisFrame;
     public void Impact(Spec spec,CombatUnit unit) {

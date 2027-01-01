@@ -161,8 +161,8 @@ public sealed class BattleMap {
         combat.Sight?.Mini(Tiles);
         bool batched=false;
 #if UNITY_WEBGL
-        batched=WebPilot.Economy;
-        if(batched)DrawMarkers();
+        batched=true;
+        DrawMarkers();
 #endif
         foreach(var u in combat.World) {
             if(batched && u.kind!=CombatUnit.Kind.Hero)continue;

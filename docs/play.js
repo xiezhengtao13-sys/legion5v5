@@ -38,23 +38,26 @@ function measureDisplay(){
 }
 let small=false,autoSaver=false,slowSamples=0,fastSamples=0,lastSample=0;
 let saverTrips=0,hdStep=0,retryPenalty=0,recoveryAt=-Infinity;
-const hdWidths=[1280,1120,960,800,704];
+// 864 remains uncapped. Reserve 30 Hz pacing for sustained heavy pressure.
+const hdWidths=[1280,1120,960,864,800,704];
+const fpsFloor=[54,49,47,26,26,26],p95Limit=[29,34,36,62,62,62];
 function desktopPressure(state){
   // One window is about 1.5 seconds. Short dips and duplicate bridge messages
   // never resize the WebGL buffer. Keep simulation, FOV and pointer units intact.
   const severe=state.fps<20 || state.p95>=85 || state.stalls>=3;
-  const low=state.fps<(hdStep===0?43:hdStep===1?35:26) || state.p95>=(hdStep<2?45:62);
-  const stable=hdStep>=3 ? state.fps>=29 && state.p95<=38 : state.fps>=54 && state.p95<=24;
+  // Target desktop cadence before a repeat of the 44 FPS / 31 ms window.
+  const low=state.fps<fpsFloor[hdStep] || state.p95>=p95Limit[hdStep];
+  const stable=hdStep>=4 ? state.fps>=29 && state.p95<=38 : state.fps>=58 && state.p95<=21;
   slowSamples=low||severe ? slowSamples+1 : 0;
   fastSamples=stable && !state.stalls && !timerPacing ? fastSamples+1 : 0;
   const before=hdStep;
   const now=performance.now();
   // A stall by itself is not evidence of sustained render pressure.
-  if(slowSamples>=2 && hdStep<3)hdStep=Math.min(3,hdStep+(severe?2:1));
-  else if(hdStep===3 && severe && slowSamples>=2)hdStep=4;
+  if(slowSamples>=2 && hdStep<4)hdStep=Math.min(4,hdStep+(severe?2:1));
+  else if(hdStep===4 && severe && slowSamples>=2)hdStep=5;
   else if(hdStep && fastSamples>=10+retryPenalty*5){
     hdStep--;recoveryAt=now;
-    if(!hdStep)retryPenalty=0;
+    if(!hdStep)retryPenalty=Math.max(0,retryPenalty-1);
   }
   if(hdStep>before && now-recoveryAt<10000){
     retryPenalty=Math.min(4,retryPenalty+1);recoveryAt=-Infinity;
@@ -62,7 +65,7 @@ function desktopPressure(state){
   if(hdStep===before)return;
   slowSamples=fastSamples=0;
   resizeGame();
-  const mode=step=>step>=3?1:step===2?3:0;
+  const mode=step=>step>=4?1:step>=2?3:0;
   if(mode(hdStep)!==mode(before))send("quality,"+mode(hdStep));
   el("quality").textContent=hdStep?"高清 · 自适应":"高清";
 }
@@ -146,7 +149,7 @@ window.scheduleLegionFrame=(()=>{
   };
 })();
 function shouldSkipFrame(now){
-  const rate=sceneRate || (autoSaver||quality===2 ? 20 : quality===1||hdStep>=3||timerPacing ? 30 : 0);
+  const rate=sceneRate || (autoSaver||quality===2 ? 20 : quality===1||hdStep>=4||timerPacing ? 30 : 0);
   if(rate!==previousRate){nextFrame=paceStart=measured=0;previousRate=rate}
   if(!rate){paceStart=0;measured=0;return false}
   if(now+.8<nextFrame)return true;
@@ -274,7 +277,7 @@ canvas.addEventListener("keydown",e=>{
   if(["Tab","Space","F9","F10","KeyA","KeyX","KeyC","KeyS","KeyP","KeyY","KeyU"].includes(e.code) && !e.metaKey && !e.ctrlKey && !e.altKey||e.ctrlKey&&["KeyQ","KeyW","KeyE"].includes(e.code))e.preventDefault();
 });
 async function init(){
-  const info=await fetch("build.json?v=13",{cache:"no-cache"});
+  const info=await fetch("build.json?v=14",{cache:"no-cache"});
   if(!info.ok)throw Error("无法获取游戏版本");
   build=await info.json();
   if(build.format!==4)throw Error("版本正在更新");
@@ -402,7 +405,7 @@ async function start(){
         return {parsedBody};
       },
       streamingAssetsUrl:"StreamingAssets",
-      productName:"Legion5v5",companyName:"Legion",productVersion:"0.13.0",
+      productName:"Legion5v5",companyName:"Legion",productVersion:"0.14.0",
       matchWebGLToCanvasSize:false,devicePixelRatio:1,
       showBanner:(text,kind)=>{if(kind==="error")fail(Error("游戏启动异常")); console.warn(text)}
     },p=>{

@@ -11,7 +11,7 @@ public sealed class StructuresSmoke : MonoBehaviour
     public BattleStructures structures;
     [Serializable] public class Report {
         public bool passed,friendlyRejected,protectedRejected,towerAttack,fountainHeal,outsideNoHeal,fountainDefence,towerPriority;
-        public bool waveSpawn,laneMovement,naturalLaneCombat,capPassed,towerDestroyed,footprintReleased,unlockChain,barracksStop,barracksRevive;
+        public bool waveSpawn,laneMovement,naturalLaneCombat,capPassed,towerDestroyed,footprintReleased,unlockChain,barracksStop,barracksPermanent;
         public bool victoryOnce,freezeAfterEnd,defeatOnce,restartClean,menuClean;
         public int combinations,checks,offNavFrames,overlapFrames,badVisualFrames,spawned;
         public int walkingLegs; public float walkedDistance; public bool overviewFits;
@@ -119,10 +119,9 @@ public sealed class StructuresSmoke : MonoBehaviour
         int count=structures.Units.Count(u=>u.Alive && u.kind==CombatUnit.Kind.Minion && u.team==1 && u.lane==1);
         structures.SpawnWave(); report.barracksStop=structures.Units.Count(u=>u.Alive && u.kind==CombatUnit.Kind.Minion && u.team==1 && u.lane==1)==count;
         barracks.respawnAt=Time.time+.2f;
-        yield return Until(()=>barracks.Alive,2,"Barracks did not rebuild"); if(finished) yield break;
-        structures.SpawnWave(); report.barracksRevive=barracks.health==barracks.maxHealth && barracks.visual.activeSelf && barracks.GetComponent<NavMeshObstacle>().enabled &&
-            structures.Units.Count(u=>u.Alive && u.kind==CombatUnit.Kind.Minion && u.team==1 && u.lane==1)>count;
-        if(!Check(report.barracksStop && report.barracksRevive,"Barracks spawning or rebuild failed")) yield break;
+        yield return new WaitForSeconds(.35f);
+        report.barracksPermanent=!barracks.Alive && !barracks.canRespawn && !barracks.GetComponent<NavMeshObstacle>().enabled;
+        if(!Check(report.barracksStop && report.barracksPermanent,"Destroyed barracks rebuilt or spawned units")) yield break;
         var fountain=structures.Find("1014");
         combat.demo.agent.Warp(combat.demo.spawn); combat.demo.Stop(); combat.Player.health=combat.Player.maxHealth;
         if(!Check(Near(fountain,4),"Enemy fountain landing failed")) yield break;

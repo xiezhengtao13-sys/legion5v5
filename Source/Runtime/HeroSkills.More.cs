@@ -8,31 +8,33 @@ using UnityEngine.AI;
 // Additional skills use the same actor, world, damage and owned effect lifecycle.
 public sealed partial class HeroSkills
 {
-    readonly int[] chargeCounts=new int[3];readonly float[] chargeAt=new float[3];readonly float[] chargePeriod=new float[3];
+    readonly SkillStock[] stock=new SkillStock[3];
     float adBonus,adUntil,resistBonus,resistUntil;
     public bool WindActive { get; private set; }
     public int WindShots { get; private set; }
-    public int Charges(int slot) { RefreshCharges();return chargeCounts[slot]; }
-    public float NextCharge(int slot) { RefreshCharges();return chargeAt[slot]>0 ? Mathf.Max(0,chargeAt[slot]-Time.time) : 0; }
-    void InitializeCharges() { for(int i=0;i<3;i++) { chargeCounts[i]=loadout.skills[i].charges;chargeAt[i]=chargePeriod[i]=0; } }
-    void RefreshCharges() {
-        if(loadout==null || loadout.skills==null) return;
-        for(int i=0;i<loadout.skills.Length;i++) {
-            var s=loadout.skills[i];if(s.charges<=0) continue;
-            while(chargeAt[i]>0 && Time.time>=chargeAt[i] && chargeCounts[i]<s.charges) { chargeCounts[i]++;chargeAt[i]=chargeCounts[i]<s.charges ? chargeAt[i]+chargePeriod[i] : 0; }
-        }
+    public int Charges(int slot) { RefreshCharge(slot);return stock[slot].count; }
+    public float NextCharge(int slot) { RefreshCharge(slot);return Mathf.Max(0,stock[slot].next-Time.time); }
+    void InitializeCharges() { for(int i=0;i<3;i++)stock[i].Reset(loadout.skills[i].charges); }
+    void RefreshCharge(int slot) {
+        var s=loadout.skills[slot];
+        if(s.charges>0)stock[slot].Refresh(s.charges,Time.time,s.cooldown*Actor.CooldownMultiplier);
     }
-    void ConsumeSkill(int slot,Definition s) {
-        if(s.charges<=0) { ready[slot]=Time.time+s.cooldown*Actor.CooldownMultiplier;return; }
-        chargeCounts[slot]--;ready[slot]=Time.time+s.gap;
-        if(chargeAt[slot]<=0) { chargePeriod[slot]=s.cooldown*Actor.CooldownMultiplier;chargeAt[slot]=Time.time+chargePeriod[slot]; }
+    internal void RankChanged(int slot,int before){
+        var s=loadout.skills[slot];
+        stock[slot].Resize(before,s.charges,Time.time,s.cooldown*Actor.CooldownMultiplier,ready[slot]);
+    }
+    bool ConsumeSkill(int slot,Definition s) {
+        float cd=s.cooldown*Actor.CooldownMultiplier;
+        if(!stock[slot].Spend(s.charges,Time.time,cd))return false;
+        ready[slot]=Time.time+(s.charges>0 ? s.gap : cd);
+        return true;
     }
     void ResetAdditional() {
-        WindActive=false;WindShots=0;adBonus=adUntil=resistBonus=resistUntil=0;Array.Clear(chargeCounts,0,3);Array.Clear(chargeAt,0,3);Array.Clear(chargePeriod,0,3);
+        WindActive=false;WindShots=0;adBonus=adUntil=resistBonus=resistUntil=0;Array.Clear(stock,0,stock.Length);
         if(player!=null && loadout!=null) { player.damage=Actor.BaseDamage;player.armor=Actor.BaseArmor;player.magicResist=Actor.BaseMagicResist; }
     }
     void UpdateAdditional() {
-        RefreshCharges();player.damage=Actor.BaseDamage+(Time.time<adUntil ? adBonus : 0);
+        player.damage=Actor.BaseDamage+(Time.time<adUntil ? adBonus : 0);
         player.magicResist=Actor.BaseMagicResist+(Time.time<resistUntil ? resistBonus : 0);
     }
     void Knock(CombatUnit u,Vector3 away,float distance) {
