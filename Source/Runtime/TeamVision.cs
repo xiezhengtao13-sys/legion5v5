@@ -144,8 +144,12 @@ public sealed partial class TeamVision {
         return palette;
     }
     float uploadAt;
+    bool pendingOverlay;
     public void Update(bool force=false) {
-        if(!force && Time.time<refresh)return;
+        if(!force && Time.time<refresh){
+            if(pendingOverlay && texture)DrawOverlay(false);
+            return;
+        }
         refresh=Time.time+.1f;
         expired.Clear();
         foreach(var kv in exposed)if(!kv.Key || !kv.Key.Alive || kv.Value<=Time.time)expired.Add(kv.Key);
@@ -165,15 +169,33 @@ public sealed partial class TeamVision {
         bool trace=game.Legion.developer && game.Legion.trace;
 #if UNITY_WEBGL
         // Sight, detection and AI stay at 10 Hz. Only defer the cosmetic GPU copy.
-        bool crowded=!WebPilot.Economy && game.effects && game.effects.ActiveCount>=18;
-        if(!force && !trace && (WebPilot.Economy || crowded) && Time.time<uploadAt)return;
-        uploadAt=Time.time+(WebPilot.Saver ? .285f : WebPilot.Economy ? .19f : crowded ? .15f : 0);
+        if(!force && !trace && !pendingOverlay){
+            if(Time.time>=uploadAt)pendingOverlay=true;
+            return;
+        }
+#endif
+        DrawOverlay(trace);
+    }
+    // Draw on the following frame so a full mask refresh and the texture upload
+    // do not compete for the same frame budget. At <=10 FPS never starve uploads.
+    void DrawOverlay(bool trace){
+        pendingOverlay=false;
+#if UNITY_WEBGL
+        bool busy=game.effects && game.effects.ActiveCount>=18;
+        uploadAt=Time.time+(WebPilot.Saver ? .24f : WebPilot.Economy ? .15f : busy ? .12f : 0);
+        int edge=WebPilot.Economy && !trace ? Size/2 : Size;
+        if(texture.width!=edge && texture.Reinitialize(edge,edge))pixels=new Color32[edge*edge];
 #endif
         int source=Cell(game.Player.transform.position);
         int width=texture.width,stride=Size/width;
         if(!trace && stride==1){
             var mask=light[0];
             for(int j=0;j<pixels.Length;j++)pixels[j]=fogPalette[mask[j]+(patches[j]!=0 ? 256 : 0)];
+        }else if(!trace){
+            var mask=light[0];
+            for(int y=0,j=0;y<Size;y+=stride)
+                for(int i=y*Size,last=i+Size;i<last;i+=stride)
+                    pixels[j++]=fogPalette[mask[i]+(patches[i]!=0 ? 256 : 0)];
         }else for(int j=0;j<pixels.Length;j++) {
             int i=stride==1 ? j : ((j/width)*Size+j%width)*stride;
             byte alpha=(byte)((255-light[0][i])*(patches[i]>0 ? 165 : 140)/255);

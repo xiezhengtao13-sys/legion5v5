@@ -59,7 +59,7 @@
 }
 
 #reportOpen{position:absolute;top:17%;left:50%;transform:translateX(-50%);color:#ffde93;background:#0c202a;border:1px solid #cca76b;border-radius:4px;padding:.45em 1.3em;font-size:clamp(12px,1.65cqw,18px)}
-#reportDialog{margin:auto;width:min(900px,95vw);max-width:98vw;max-height:95dvh;padding:14px;font:13px system-ui}
+#reportDialog{margin:auto;width:min(1230px,95vw);max-width:98vw;max-height:95dvh;padding:14px;font:13px system-ui}
 #reportDialog[open]{display:flex;flex-direction:column}
 #reportDialog button{padding:6px 12px;border:1px solid #bfa46e;border-radius:5px}
 #reportDialog p{margin:4px 0}
@@ -67,7 +67,7 @@
 #reportDialog table{border-collapse:collapse;width:100%;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 #reportDialog td,#reportDialog th{padding:5px 8px;border-bottom:1px solid #2c5861}
 #reportDialog th{position:sticky;top:0;background:#163841;color:#bff9ec}
-#reportDialog tr:nth-child(10),#reportDialog tr:nth-child(11){color:#ffde93;background:#26373b}
+#reportDialog tr:nth-child(n+27){color:#ffde93;background:#26373b}
 #reportDialog .headRow{font-size:14px}
 
 #roles,.lab{display:flex;gap:6px;align-items:center;padding:6px 0 10px}

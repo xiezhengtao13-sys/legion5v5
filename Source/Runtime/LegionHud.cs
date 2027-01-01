@@ -199,9 +199,9 @@ public sealed partial class LegionMatch {
             if(suggest>=0 && s.ArmedSlot<0)hint="技能点 "+p.SkillPoints+"   ·   推荐升级 "+"QWE"[suggest]+"   "+ShortName(s.CurrentSkill(suggest).name)+"    按 U 加点";
             if(s.ArmedSlot<0 && !string.IsNullOrEmpty(game.Feedback))hint=game.Feedback;
             if(s.ArmedSlot<0 && game.BufferedSkill>=0)
-                hint="连招队列   "+"QWE"[game.BufferedSkill]+(game.SecondSkill>=0 ? "  接  "+"QWE"[game.SecondSkill] : "")+"    ·    S 取消";
+                hint="连招队列   "+"QWE"[game.BufferedSkill]+(game.SecondSkill>=0 ? "  接  "+"QWE"[game.SecondSkill] : "")+game.ExitOrder+"    ·    S 取消";
             else if(s.ArmedSlot<0 && game.Striding && string.IsNullOrEmpty(game.Feedback))
-                hint=(game.HeroStride ? "仅攻击英雄" : "走砍中")+"   ·   "+(u.WindingUp ? "攻击前摇" : u.nextAttackAt>Time.time ? "下次普攻 "+(u.nextAttackAt-Time.time).ToString("0.00")+" 秒" : "普攻就绪")+"   ·   松键停止";
+                hint=(game.HeroStride ? "仅英雄 " : "走砍 ")+ShortName(game.StrideTarget)+"   ·   "+(u.WindingUp ? "攻击前摇" : u.nextAttackAt>Time.time ? "下次普攻 "+(u.nextAttackAt-Time.time).ToString("0.00")+" 秒" : "普攻就绪")+"   ·   松键停止";
             if(u.Alive && s.ArmedSlot<0 && (u.MovementLocked || Time.time<u.tauntUntil)){
                 float end=Mathf.Max(Mathf.Max(u.rootUntil,u.tauntUntil),Mathf.Max(u.stunUntil,u.fearUntil));
                 if(end>Time.time)hint=(u.stunUntil>Time.time ? "眩晕" : u.fearUntil>Time.time ? "恐惧" : u.tauntUntil>Time.time ? "嘲讽" : "定身")+"   ·   移动受限 "+(end-Time.time).ToString("0.0")+" 秒";

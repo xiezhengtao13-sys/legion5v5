@@ -42,17 +42,25 @@ public sealed partial class CombatDemo {
     float expires,dragAt,windStarted,bountyUntil,castExpiry,heldSince,kiteScan,kitePath;
     bool dragging,holdA;
     Vector3 queuedPoint,kiteDestination;
-    CombatUnit queuedTarget,finisher;
+    CombatUnit queuedTarget,finisher,kiteLock;
+    internal string ExitOrder=>waiting==InputOrder.Move ? "  →  移动" : waiting==InputOrder.Attack ? "  →  普攻" : waiting==InputOrder.Advance ? "  →  攻击移动" : "";
+    internal string StrideTarget=>kiteLock && kiteLock.Alive && Seen(Player.team,kiteLock) && InRange(Player,kiteLock) ? kiteLock.label : "";
     internal bool Striding=>holdA && (heroesOnly || Time.time-heldSince>=.14f);
     internal int BufferedSkill=>queuedSlot;
     void DropInput(){
         waiting=InputOrder.None;ClearCasts();queuedTarget=null;
-        dragging=holdA=false;
+        dragging=holdA=false;kiteLock=null;
     }
     void ClearOrders(){DropInput();attackWalking=false;finisher=null;}
     void StartStride(Vector3 point,bool heroes){
         dragging=false;heroesOnly=heroes;
-        if(!heroes)GroundOrder(point,Pick(Input.mousePosition),true);
+        kiteLock=Player.WindingUp ? Player.pendingTarget : null;
+        if(!heroes && !Player.WindingUp)GroundOrder(point,Pick(Input.mousePosition),true);
+        else if(!heroes){
+            // A tap during wind-up should take effect after the current strike.
+            waiting=InputOrder.Advance;queuedPoint=point;queuedTarget=Pick(Input.mousePosition);
+            expires=Mathf.Max(Time.time+.48f,Player.strikeAt+.1f);
+        }
         else {waiting=InputOrder.None;attackWalking=false;finisher=null;}
         holdA=true;heldSince=Time.time;kiteScan=kitePath=0;
     }
@@ -82,7 +90,7 @@ public sealed partial class CombatDemo {
         if(now>=Player.nextAttackAt && now>=Player.disarmUntil){
             var best=AttackCandidate(point,heroesOnly);
             if(best){
-                if(actor.AttackTarget!=best)Attack(best);
+                if(actor.AttackTarget==best || Attack(best))kiteLock=best;
                 kiteScan=now+.025f;return;
             }
         }
@@ -92,7 +100,7 @@ public sealed partial class CombatDemo {
             if(actor.AttackTarget || actor.Agent.hasPath)actor.Stop();
             return;
         }
-        if(actor.AttackTarget || now>=kitePath && (!actor.Agent.hasPath || LegionMatch.Dist(point,kiteDestination)>.36f)){
+        if(now>=kitePath && (actor.AttackTarget || !actor.Agent.hasPath || LegionMatch.Dist(point,kiteDestination)>.36f)){
             kitePath=now+.08f;
             if(actor.MoveTo(point)){
                 kiteDestination=point;
@@ -116,6 +124,8 @@ public sealed partial class CombatDemo {
         float cd=skills.Remaining(slot);
         bool commit=Player.WindingUp && Player.strikeAt-Time.time<=.075f;
         if(CanQueue() && cd<=.22f && (castCount>0 || skills.Busy || skills.Dashing || cd>0 || commit)){
+            if(HeroSkills.RequiresUnit(skills.CurrentSkill(slot)) && !target &&
+               skills.TryAim(slot,point,null,out _,out _,out var resolved,out _))target=resolved;
             var request=new CastRequest {slot=slot,point=point,target=target};
             if(castCount==0 || castCount==1 && firstCast.slot==slot){
                 firstCast=request;castExpiry=Time.time+.38f;castCount=1;
@@ -153,7 +163,9 @@ public sealed partial class CombatDemo {
             var request=firstCast;
             var target=request.target;
             firstCast=secondCast;secondCast=default;castCount--;
-            if(!object.ReferenceEquals(target,null) && (!target || !target.Alive || !Seen(Player.team,target)))
+            bool lost=!object.ReferenceEquals(target,null) && (!target || !target.Alive || !Seen(Player.team,target));
+            if(lost)target=null;
+            if(lost && HeroSkills.RequiresUnit(skills.CurrentSkill(request.slot)))
                 Notify("目标已丢失");
             else if(Player.actor.Cast(request.slot,request.point,target)){
                 attackWalking=false;finisher=null;feedbackUntil=0;
@@ -163,7 +175,9 @@ public sealed partial class CombatDemo {
             }else Notify(skills.Message);
             ClearCasts();
         }
-        if(waiting==InputOrder.None || Player.WindingUp && waiting==InputOrder.Move && Player.strikeAt-Time.time<=.075f)return;
+        if(waiting==InputOrder.None || Player.WindingUp && (waiting==InputOrder.Advance ||
+           waiting==InputOrder.Move && Player.strikeAt-Time.time<=.075f))return;
+        if(waiting==InputOrder.Advance && Striding){waiting=InputOrder.None;queuedTarget=null;return;}
         var kind=waiting;waiting=InputOrder.None;
         if(kind!=InputOrder.Attack || queuedTarget && queuedTarget.Alive)
             GroundOrder(queuedPoint,queuedTarget,kind==InputOrder.Advance);
@@ -205,7 +219,8 @@ public sealed partial class CombatDemo {
                 onlyHeroes && !unit.actor || unit.kind==CombatUnit.Kind.Fountain || unit.team==2 && LegionMatch.Dist(unit.transform.position,point)>2)continue;
             float d=LegionMatch.Dist(unit.transform.position,point);
             // Resist tiny cursor and animation movements when two opponents overlap.
-            if(unit==Player.actor.AttackTarget)d-=.35f;
+            if(holdA && unit==kiteLock && d>1.5f)d-=.85f;
+            else if(unit==Player.actor.AttackTarget)d-=.35f;
             if(d>=distance ||
                 !Seen(Player.team,unit) || !CanDamage(Player,unit) || !InRange(Player,unit))continue;
             best=unit;distance=d;

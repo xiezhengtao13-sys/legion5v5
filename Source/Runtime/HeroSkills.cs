@@ -147,11 +147,12 @@ public sealed partial class HeroSkills : MonoBehaviour
         if(combat.Sight!=null && (new Rect(14,14,300,692).Contains(gui) || new Rect(990,290,275,96).Contains(gui)))return true;
         return new Rect(287,567,658,139).Contains(gui) || new Rect(990,14,275,130).Contains(gui) || new Rect(14,250,215,40).Contains(gui) || combat.progression!=null && combat.progression.PointerOverHud(gui);
     }
+    internal static bool RequiresUnit(Definition s)=>s.mode=="target" || s.mode=="strike" || s.mode=="bounce" || s.mode=="drain" || s.mode=="chain" || s.mode=="thunder" || s.mode=="wind";
     public bool TryAim(int slot,Vector3 aim,CombatUnit selected,out Vector3 direction,out Vector3 destination,out CombatUnit target,out string reason) {
         direction=Vector3.forward;destination=Vector3.zero;target=null;reason="";
         if(!Active || slot<0 || slot>=loadout.skills.Length) { reason="当前没有可施放的技能。";return false; }
         var s=CurrentSkill(slot);var origin=player.transform.position;aim.y=origin.y;destination=origin;
-        bool targeted=s.mode=="target" || s.mode=="strike" || s.mode=="bounce" || s.mode=="drain" || s.mode=="chain" || s.mode=="thunder" || s.mode=="wind";
+        bool targeted=RequiresUnit(s);
         target=selected;
         if(targeted) {
             if(target && !combat.Seen(player.team,target)) {reason="目标已脱离视野。";return false;}

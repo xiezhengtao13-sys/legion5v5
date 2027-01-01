@@ -8,11 +8,11 @@
 <link rel="icon" href="crest.svg">
 <link rel="stylesheet" href="screen.css?v=9">
 <link rel="stylesheet" href="touch.css?v=8">
-<script defer src="play.js?v=12"></script>
+<script defer src="play.js?v=13"></script>
 <script defer src="touch.js?v=81"></script>
-<link rel="stylesheet" href="gallery.css?v=10">
+<link rel="stylesheet" href="gallery.css?v=13">
 <script defer src="gallery.js?v=10"></script>
-<script defer src="report.js?v=12"></script>
+<script defer src="report.js?v=13"></script>
 </head>
 <body>
 <header>
@@ -42,7 +42,7 @@
     <div class="headRow"><strong>对局报告</strong><button id="reportClose">关闭</button></div>
     <p id="reportSummary"></p>
     <p id="reportEvents"></p>
-    <div id="reportScroll"><table><thead><tr><th>分钟</th><th>最低帧率</th><th>最高 P95</th><th>最慢帧</th><th>慢帧数</th><th>堆容量</th><th>托管峰值</th><th>命中</th></tr></thead><tbody id="reportBody"></tbody></table></div>
+    <div id="reportScroll"><table><thead><tr><th>分钟</th><th>最低帧率</th><th>最高 P95</th><th>最慢帧</th><th>慢帧数</th><th>堆容量</th><th>托管峰值</th><th>命中</th><th>发生时刻</th><th>回调</th><th>回调外估计</th><th>战斗</th><th>AI</th><th>视野</th><th>GC</th><th>单位</th><th>特效</th><th>宽度</th></tr></thead><tbody id="reportBody"></tbody></table></div>
     <div class="headRow"><small>慢帧 ≥100 ms · 每约 1.5 秒采样 · 仅保留本局数据</small><button id="reportCSV">导出 CSV</button></div>
   </dialog>
   <button id="wake" hidden>已暂停 · 点此继续</button>
@@ -59,7 +59,7 @@
   </div>
   <div id="cover">
     <div class="intro">
-      <div class="tag">LEGION　 /　 5 V 5　 ·　 v0.12.0</div>
+      <div class="tag">LEGION　 /　 5 V 5　 ·　 v0.13.0</div>
       <h1>自由之战</h1>
       <h2>单人战场　<span>◆</span>　人机对战</h2>
       <p class="desc">选一路，与四名 AI 队友推塔，摧毁敌方主水晶。<br>右键移动或攻击，Q / W / E 施法，Y 快速出装。</p>

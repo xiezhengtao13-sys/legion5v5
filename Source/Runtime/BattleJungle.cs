@@ -62,12 +62,19 @@ public sealed class BattleJungle : MonoBehaviour
         if(combat.structures.MatchEnded) { Freeze();return; }
         foreach(var c in Camps) {
             if(!c.spawned) { if(Time.time>=c.readyAt) Spawn(c);continue; }
-            if(c.members.All(m=>m.unit==null || !m.unit.Alive)) {
+            bool alive=false,beyond=false;
+            foreach(var member in c.members){
+                if(!member.unit || !member.unit.Alive)continue;
+                alive=true;
+                if(c.returning || !c.target)break;
+                if(Distance(member.unit.transform.position,member.data.position)>combat.progression.Data.leashRadius){beyond=true;break;}
+            }
+            if(!alive) {
                 foreach(var m in c.members) Retire(m);c.spawned=false;c.returning=false;c.target=null;c.readyAt=Time.time+c.interval;continue;
             }
             if(!c.returning && c.target!=null && (!c.target.Alive || c.target.Invisible || !combat.World.Contains(c.target) ||
                 Distance(c.target.transform.position,c.center)>combat.progression.Data.leashRadius ||
-                c.members.Any(m=>m.unit!=null && m.unit.Alive && Distance(m.unit.transform.position,m.data.position)>combat.progression.Data.leashRadius))) Return(c);
+                beyond)) Return(c);
             bool home=true;
             foreach(var m in c.members) {
                 var u=m.unit;if(u==null || m.retired) continue;

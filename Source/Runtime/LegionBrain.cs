@@ -235,6 +235,33 @@ internal sealed partial class LegionBrain {
         if(Dist(pos,assist)<4) {rotateUntil=0;return false;}
         Walk(assist,"支援");return true;
     }
+    // Test a limited set of centres without allocating lists on each decision.
+    readonly Vector3[] cluster=new Vector3[5];
+    bool GroupAim(CombatUnit primary,HeroSkills.Definition skill,ref Vector3 aim){
+        int count=1;
+        cluster[0]=aim;
+        float lead=Mathf.Clamp(skill.warmup+.1f,.12f,.36f);
+        float margin=skill.radius*.86f;
+        foreach(var hero in game.Heroes){
+            var enemy=hero.Unit;
+            if(enemy==primary || enemy.team==team || !enemy.Alive || !game.Seen(team,enemy) || !game.CanDamage(u,enemy))continue;
+            var predicted=enemy.transform.position;
+            if(hero.Navigable)predicted+=Vector3.ClampMagnitude(hero.Agent.velocity*lead,1.25f);
+            if(Dist(predicted,aim)>margin*2)continue;
+            cluster[count++]=predicted;
+            if(count==cluster.Length)break;
+        }
+        if(count<2)return false;
+        var best=aim;int covered=1;
+        for(int i=0;i<count;i++){
+            var center=Vector3.MoveTowards(pos,(aim+cluster[i])*.5f,skill.range);
+            if(Dist(center,aim)>margin)continue;
+            int hits=1;
+            for(int j=1;j<count;j++)if(Dist(center,cluster[j])<=margin)hits++;
+            if(hits>covered){best=center;covered=hits;}
+        }
+        aim=best;return covered>1;
+    }
     bool Cast(int slot,CombatUnit t,float distance,float wait,Vector3? aimAt=null) {
         if(slot<0 || slot>2 || skills.Remaining(slot)>0)return false;
         var s=actor.Loadout.skills[slot];
@@ -250,7 +277,10 @@ internal sealed partial class LegionBrain {
             (s.control>.05f || s.root>.05f || s.fear>.05f) && t.health>u.damage*1.2f;
         float delay=Mathf.Clamp(s.warmup,0,.6f);
         if(chain && match.SaveControl(t,delay))return false;
+        bool grouped=Tier==2 && !aimAt.HasValue && t.actor && s.mode=="zone" && s.radius>0 &&
+            s.range>0 && !skills.BotRepeat(slot) && GroupAim(t,s,ref aim);
         if(!actor.Cast(slot,aimAt ?? aim,t))return false;
+        if(grouped)match.zonePlans++;
         if(chain)match.ClaimControl(t,delay);
         castAt=now+(wait>0 ? wait : .65f);spells[slot]++;return true;
     }

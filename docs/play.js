@@ -37,23 +37,33 @@ function measureDisplay(){
   probeFrame=requestAnimationFrame(step);
 }
 let small=false,autoSaver=false,slowSamples=0,fastSamples=0,lastSample=0;
-let saverTrips=0,hdStep=0;
-const hdWidths=[1280,1120,960,800];
+let saverTrips=0,hdStep=0,retryPenalty=0,recoveryAt=-Infinity;
+const hdWidths=[1280,1120,960,800,704];
 function desktopPressure(state){
   // One window is about 1.5 seconds. Short dips and duplicate bridge messages
   // never resize the WebGL buffer. Keep simulation, FOV and pointer units intact.
   const severe=state.fps<20 || state.p95>=85 || state.stalls>=3;
   const low=state.fps<(hdStep===0?43:hdStep===1?35:26) || state.p95>=(hdStep<2?45:62);
-  const stable=hdStep===3 ? state.fps>=29 && state.p95<=38 : state.fps>=54 && state.p95<=24;
+  const stable=hdStep>=3 ? state.fps>=29 && state.p95<=38 : state.fps>=54 && state.p95<=24;
   slowSamples=low||severe ? slowSamples+1 : 0;
   fastSamples=stable && !state.stalls && !timerPacing ? fastSamples+1 : 0;
   const before=hdStep;
+  const now=performance.now();
+  // A stall by itself is not evidence of sustained render pressure.
   if(slowSamples>=2 && hdStep<3)hdStep=Math.min(3,hdStep+(severe?2:1));
-  else if(hdStep && fastSamples>=10)hdStep--;
+  else if(hdStep===3 && severe && slowSamples>=2)hdStep=4;
+  else if(hdStep && fastSamples>=10+retryPenalty*5){
+    hdStep--;recoveryAt=now;
+    if(!hdStep)retryPenalty=0;
+  }
+  if(hdStep>before && now-recoveryAt<10000){
+    retryPenalty=Math.min(4,retryPenalty+1);recoveryAt=-Infinity;
+  }
   if(hdStep===before)return;
   slowSamples=fastSamples=0;
   resizeGame();
-  if(hdStep===3 || before===3)send(hdStep===3?"quality,1":"quality,0");
+  const mode=step=>step>=3?1:step===2?3:0;
+  if(mode(hdStep)!==mode(before))send("quality,"+mode(hdStep));
   el("quality").textContent=hdStep?"高清 · 自适应":"高清";
 }
 function setAutoSaver(active){
@@ -68,7 +78,7 @@ function setAutoSaver(active){
 let nextFrame=0,previousRate=0,sceneRate=0,pacedFrames=0,paceStart=0,measured=0;
 // A visible WebGL canvas can get one RAF per second even with an idle main
 // thread. One pending Unity callback is shared by RAF and a foreground timer.
-let timerPacing=false,timerStarts=0;
+let timerPacing=false,timerStarts=0,dispatchedFrame=false;
 window.scheduleLegionFrame=(()=>{
   let pending=null,raf=0,timer=0,since=0,lastRAF=0,stableFrom=0;
   // A focused desktop tab can be throttled to 5–15 RAF callbacks/s.
@@ -79,7 +89,14 @@ window.scheduleLegionFrame=(()=>{
   function dispatch(){
     const fn=pending;
     pending=null;
-    if(fn)fn();
+    if(!fn)return;
+    dispatchedFrame=true;
+    const enter=performance.now();
+    fn();
+    // Keep the last rendered callback when Unity skips a RAF for pacing.
+    if(dispatchedFrame){
+      window.legionPriorWork=Math.round(performance.now()-enter);
+    }
   }
   function animate(){
     raf=0;
@@ -128,8 +145,8 @@ window.scheduleLegionFrame=(()=>{
     arm();
   };
 })();
-function skipLegionFrame(now){
-  const rate=sceneRate || (autoSaver||quality===2 ? 20 : quality===1||hdStep===3||timerPacing ? 30 : 0);
+function shouldSkipFrame(now){
+  const rate=sceneRate || (autoSaver||quality===2 ? 20 : quality===1||hdStep>=3||timerPacing ? 30 : 0);
   if(rate!==previousRate){nextFrame=paceStart=measured=0;previousRate=rate}
   if(!rate){paceStart=0;measured=0;return false}
   if(now+.8<nextFrame)return true;
@@ -142,7 +159,11 @@ function skipLegionFrame(now){
   nextFrame=(nextFrame && now-nextFrame<step ? nextFrame : now)+step;
   return false;
 }
-window.skipLegionFrame=skipLegionFrame;
+window.skipLegionFrame=now=>{
+  const skip=shouldSkipFrame(now);
+  dispatchedFrame=!skip;
+  return skip;
+};
 let qualityWindow=-1;
 window.resetPacing=()=>{
   nextFrame=paceStart=measured=slowSamples=fastSamples=lastSample=0;
@@ -170,7 +191,8 @@ function sampleQuality(state,heap){
     const times=state.p95!=null?(timerPacing?" · 备用调度":"")+"\nP95 "+state.p95+" ms · 最慢 "+state.slow+" ms · 慢帧 "+state.stalls:"";
     const work=state.units!=null?" · 单位 "+state.units+" · 特效 "+state.fx+" · 弹道 "+state.shots:"";
     const start=state.natural&&state.openingMs ? "\n计时后最慢（首分钟）"+state.openingMs+" ms @ "+(state.openingAt/1000).toFixed(2)+" s · 准备 "+state.prepareMs+" ms · "+state.prepareStage+" "+state.prepareWorst+" ms":"";
-    el("stats").textContent=info+times+work+start;
+    const detail=state.natural&&state.workMs!=null?"\n最慢帧回调 "+state.workMs+" ms · 战斗 "+state.logicMs+" ms · AI "+state.brainMs+" ms · 视野 "+state.visionMs+" ms · GC "+state.gcOnPeak:"";
+    el("stats").textContent=info+times+work+start+detail;
     el("stats").classList.toggle("hot",state.p95>=80||state.stalls>=2);
   }
   if(baseline>0)el("stats").title="启动前页面刷新率约 "+baseline+" FPS";
@@ -212,7 +234,7 @@ function applyQuality(){
   el("quickQuality").textContent=modes[quality][0];
   el("quickQuality").title=modes[quality][2];
   document.body?.classList.toggle("saver",quality===2);
-  saverTrips=hdStep=0;small=autoSaver=false;slowSamples=fastSamples=0;resizeGame();
+  saverTrips=hdStep=retryPenalty=0;recoveryAt=-Infinity;small=autoSaver=false;slowSamples=fastSamples=0;resizeGame();
   send("quality,"+quality);
 }
 applyQuality();
@@ -252,7 +274,7 @@ canvas.addEventListener("keydown",e=>{
   if(["Tab","Space","F9","F10","KeyA","KeyX","KeyC","KeyS","KeyP","KeyY","KeyU"].includes(e.code) && !e.metaKey && !e.ctrlKey && !e.altKey||e.ctrlKey&&["KeyQ","KeyW","KeyE"].includes(e.code))e.preventDefault();
 });
 async function init(){
-  const info=await fetch("build.json?v=12",{cache:"no-cache"});
+  const info=await fetch("build.json?v=13",{cache:"no-cache"});
   if(!info.ok)throw Error("无法获取游戏版本");
   build=await info.json();
   if(build.format!==4)throw Error("版本正在更新");
@@ -380,7 +402,7 @@ async function start(){
         return {parsedBody};
       },
       streamingAssetsUrl:"StreamingAssets",
-      productName:"Legion5v5",companyName:"Legion",productVersion:"0.12.0",
+      productName:"Legion5v5",companyName:"Legion",productVersion:"0.13.0",
       matchWebGLToCanvasSize:false,devicePixelRatio:1,
       showBanner:(text,kind)=>{if(kind==="error")fail(Error("游戏启动异常")); console.warn(text)}
     },p=>{

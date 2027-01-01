@@ -9,7 +9,7 @@ public sealed partial class LegionMatch {
     // One short-lived focus for the hard side. Only visible, locally contested targets qualify.
     CombatUnit teamFocus,diver,protectedAlly;
     LegionBrain guard;
-    internal int peelTicks;
+    internal int peelTicks,zonePlans;
     // Assign just one nearby protector. The remaining allies can keep their focus.
     void ProtectCarry(){
         var previous=guard;
@@ -44,7 +44,7 @@ public sealed partial class LegionMatch {
     readonly Dictionary<CombatUnit,float> pendingControl=new Dictionary<CombatUnit,float>();
     internal int assistsOnFocus,controlDelays;
     void ResetFocus(){
-        teamFocus=protectedAlly=diver=null;guard=null;peelTicks=0;focusCheck=0;pendingControl.Clear();assistsOnFocus=controlDelays=0;
+        teamFocus=protectedAlly=diver=null;guard=null;peelTicks=zonePlans=0;focusCheck=0;pendingControl.Clear();assistsOnFocus=controlDelays=0;
     }
     void SelectFocus(){
         if(difficulty!=2 || Time.time<focusCheck)return;

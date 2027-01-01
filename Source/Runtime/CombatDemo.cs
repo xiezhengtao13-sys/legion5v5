@@ -258,10 +258,24 @@ public sealed partial class CombatDemo : MonoBehaviour
         }
         return result;
     }
+    readonly RaycastHit[] picks=new RaycastHit[16];
     public CombatUnit Pick(Vector2 screenPoint)
     {
-        if(Sight!=null)return Physics.RaycastAll(demo.view.ScreenPointToRay(screenPoint),500,1<<26,QueryTriggerInteraction.Collide)
-            .OrderBy(h=>h.distance).Select(h=>h.collider.GetComponent<CombatUnit>()).FirstOrDefault(t=>t && t.team!=0 && Seen(0,t));
+        if(Sight!=null){
+            var ray=demo.view.ScreenPointToRay(screenPoint);
+            int n=Physics.RaycastNonAlloc(ray,picks,500,1<<26,QueryTriggerInteraction.Collide);
+            var hits=picks;
+            if(n==picks.Length){hits=Physics.RaycastAll(ray,500,1<<26,QueryTriggerInteraction.Collide);n=hits.Length;}
+            float best=float.PositiveInfinity;
+            CombatUnit target=null;
+            for(int i=0;i<n;i++){
+                if(hits[i].distance>=best)continue;
+                var u=hits[i].collider.GetComponent<CombatUnit>();
+                if(!u || !u.Alive || u.team==0 || !Seen(0,u))continue;
+                best=hits[i].distance;target=u;
+            }
+            return target;
+        }
         RaycastHit hit;
         return Physics.Raycast(demo.view.ScreenPointToRay(screenPoint),out hit,500,1<<26,QueryTriggerInteraction.Collide) ? hit.collider.GetComponent<CombatUnit>() : null;
     }
@@ -304,8 +318,12 @@ public sealed partial class CombatDemo : MonoBehaviour
         effects.OnUnit(selection.Selected.cast,Player);Status="特效展示。";return true;
     }
 
+    // Elapsed CPU-side time for the current battle update. WebPilot pairs
+    // this with the following frame interval, not a later reporting frame.
+    internal double updateMs,visionMs,decisionMs;
     void Update()
     {
+        updateMs=visionMs=decisionMs=0;
         if(!RoundActive || selection.MenuOpen) return;
         if(!automated && Input.GetKeyDown(KeyCode.Escape)) {
             DropInput();
@@ -319,7 +337,9 @@ public sealed partial class CombatDemo : MonoBehaviour
             return;
         }
         if(Paused) return;
+        double begin=Time.realtimeSinceStartupAsDouble;
         Sight?.Update();
+        visionMs=1000*(Time.realtimeSinceStartupAsDouble-begin);
         if(!automated && Legion!=null && Legion.developer && Input.GetKeyDown(KeyCode.F7))Legion.trace=!Legion.trace;
         if(!automated && Legion!=null && Input.GetKeyDown(KeyCode.F10))Legion.developer=!Legion.developer;
         if(!automated) {
@@ -403,7 +423,9 @@ public sealed partial class CombatDemo : MonoBehaviour
             if(holdA)TickStride(skills && !skills.PointerOverHud(Input.mousePosition));
         }
         if(attackWalking)TickAttackMove();
+        double deciding=Time.realtimeSinceStartupAsDouble;
         Legion?.Tick();
+        decisionMs=1000*(Time.realtimeSinceStartupAsDouble-deciding);
         activeHeroes.Clear();activeHeroes.AddRange(Heroes);
         foreach(var actor in activeHeroes) if(actor!=null) actor.Tick();
         if(structures!=null) { structures.Tick();foreach(var enemy in Enemies) TickUnit(enemy); }
@@ -411,6 +433,7 @@ public sealed partial class CombatDemo : MonoBehaviour
         TickProjectiles();
         if(progression!=null) progression.Tick();if(jungle!=null) jungle.Tick();
         numbers.RemoveAll(n=>Time.time>n.expires);
+        updateMs=1000*(Time.realtimeSinceStartupAsDouble-begin);
     }
 
     void TickUnit(CombatUnit unit)
@@ -464,7 +487,16 @@ public sealed partial class CombatDemo : MonoBehaviour
     {
         if(!unit.WindingUp || Time.time<unit.strikeAt) return;
         var target=unit.pendingTarget; unit.pendingTarget=null;
-        if(!unit.Alive || unit.AttackLocked || target==null || !target.Alive || !Seen(unit.team,target) || !InRange(unit,target) || !CanDamage(unit,target)) return;
+        if(!unit.Alive || unit.AttackLocked || target==null || !target.Alive || !Seen(unit.team,target) || !InRange(unit,target) || !CanDamage(unit,target)){
+            if(unit==Player && unit.Alive && !unit.AttackLocked){
+                // No hit or projectile was committed. Do not burn a whole attack interval.
+                unit.nextAttackAt=unit.motionUntil=Time.time;
+                if(holdA || target==finisher)unit.actor.ReleaseTarget(target);
+                kiteScan=0;
+                if(target==finisher)finisher=null;
+            }
+            return;
+        }
         if(unit==Player && target==finisher){finisher=null;unit.actor.ReleaseTarget(target);}
         float damage=unit.actor!=null && unit.actor.Skills!=null ? unit.actor.Skills.AutoDamage() : unit.damage;
         if(unit.actor && unit.actor.Skills && unit.actor.Skills.LaunchBurst(target,damage)) return;
@@ -721,14 +753,16 @@ public sealed partial class CombatDemo : MonoBehaviour
     }
     void DrawHealth(CombatUnit unit)
     {
-        if(unit==null || Sight!=null && (!Seen(0,unit) || unit.team!=0 && !Sight.Lit(0,unit.transform.position) && !Sight.Revealed(unit) && unit.kind!=CombatUnit.Kind.Hero)) return;
-        if(structures!=null && unit.kind==CombatUnit.Kind.Fountain) {
-            Vector3 screen=demo.view.WorldToScreenPoint(unit.transform.position+Vector3.up*2.3f);
-            if(screen.z>0 && !UnderPanel(screen)) GUI.Label(new Rect(screen.x-80,Screen.height-screen.y-20,160,24),unit.label+" · 恢复区",new GUIStyle(GUI.skin.label) { alignment=TextAnchor.MiddleCenter });
+        if(!unit)return;
+        bool fountain=structures!=null && unit.kind==CombatUnit.Kind.Fountain;
+        float rise=fountain ? 2.3f : Mathf.Max(unit.markerHeight,Mathf.Max(2.15f,unit.aimHeight+1));
+        var point=demo.view.WorldToScreenPoint(unit.transform.position+Vector3.up*rise);
+        if(point.z<=0 || point.x<0 || point.x>Screen.width || point.y<0 || point.y>Screen.height || !unit.player && UnderPanel(point))return;
+        if(Sight!=null && (!Seen(0,unit) || unit.team!=0 && !Sight.Lit(0,unit.transform.position) && !Sight.Revealed(unit) && unit.kind!=CombatUnit.Kind.Hero)) return;
+        if(fountain){
+            GUI.Label(new Rect(point.x-80,Screen.height-point.y-20,160,24),unit.label+" · 恢复区",new GUIStyle(GUI.skin.label) { alignment=TextAnchor.MiddleCenter });
             return;
         }
-        var point=demo.view.WorldToScreenPoint(unit.transform.position+Vector3.up*Mathf.Max(unit.markerHeight,Mathf.Max(2.15f,unit.aimHeight+1)));
-        if(point.z<=0 || point.x<0 || point.x>Screen.width || point.y<0 || point.y>Screen.height || !unit.player && UnderPanel(point)) return;
         bool minion=unit.kind==CombatUnit.Kind.Minion;
         if((minion || unit.kind==CombatUnit.Kind.Monster) && !unit.Alive) return;
         float width=minion ? 45 : unit.player ? 112 : 96,height=minion ? 5 : unit.player ? 10 : 7,x=point.x-width*.5f,y=Screen.height-point.y;

@@ -16,7 +16,9 @@ public sealed partial class TeamVision {
         using(var output=new MemoryStream()) {zip.CopyTo(output);return output.ToArray();}
     }
     static readonly byte[] blocked=Inflate(EyeData.Visibility),walls=Inflate(EyeData.Walls);
-    readonly short[] cell=new short[Size*Size];
+    static short[] groundCache;
+    static float groundYaw;
+    short[] cell;
     Vector3 GroundCell(int i)=>origin+yaw*new Vector3(i%Size+.5f-Half,0,i/Size+.5f-Half)*.5f;
     internal static int Cell(Vector3 p) {
         int x=Mathf.FloorToInt(p.x)+100,z=Mathf.FloorToInt(p.z)+80;
@@ -73,9 +75,13 @@ public sealed partial class TeamVision {
     LineRenderer preview,reach;
     Mesh eyeMesh;Texture2D eyeTexture;Material eyeMaterial;
     void InitEyes() {
-        for(int i=0;i<cell.Length;i++) {
-            cell[i]=(short)Cell(GroundCell(i));
+        // This lookup contains only immutable map coordinates, never team state.
+        if(groundCache==null || groundYaw!=game.selection.rig.yaw){
+            var lookup=new short[Size*Size];
+            for(int i=0;i<lookup.Length;i++)lookup[i]=(short)Cell(GroundCell(i));
+            groundCache=lookup;groundYaw=game.selection.rig.yaw;
         }
+        cell=groundCache;
         foreach(var x in game.structures.Units)if(x.kind==Kind.Tower || x.kind==Kind.Fountain)towers.Add(x);
         foreach(var a in game.Heroes)bags.Add(a,new Pouch());
         foreach(var p in art.points)if(NavMesh.SamplePosition(p,out var h,2,NavMesh.AllAreas))sites.Add(h.position);

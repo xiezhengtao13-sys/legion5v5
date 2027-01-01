@@ -40,6 +40,13 @@ public sealed class MapLoadoutSelection : MonoBehaviour
     public CombatDemo combat;
     public string heroLabel="潘多拉 · 202";
     public bool MenuOpen { get; private set; }
+    internal bool BetweenRounds {get; private set;}
+    internal void Transition(bool active){
+        MenuOpen=BetweenRounds=active;
+#if UNITY_WEBGL && !UNITY_EDITOR
+        preparing=waiting=active;
+#endif
+    }
     public int SelectedIndex { get; private set; }
     public GameObject PreviewVisual { get; private set; }
     public GameObject PlayerVisual { get; private set; }
@@ -345,6 +352,10 @@ public sealed class MapLoadoutSelection : MonoBehaviour
     void OnGUI()
     {
         if(previewTexture==null || hideGui) return;
+        if(BetweenRounds){
+            GUI.Box(new Rect(Screen.width/2-110,Screen.height/2-20,220,40),"正在部署下一局");
+            return;
+        }
         // Fixed-position IMGUI. Layout does not need a second HUD/recipe pass.
         if(Event.current.type==EventType.Layout && !MenuOpen && combat && combat.Compact)return;
         if(InterfaceCapture!=null && Event.current.type==EventType.Repaint) {

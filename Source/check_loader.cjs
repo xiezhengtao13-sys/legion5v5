@@ -28,7 +28,10 @@ function testScheduler(context,events,desktop=false){
   document.hasFocus=()=>focused;
   window.flushLegionInput=()=>inputs++;
   function runner(){
-    if(!window.skipLegionFrame(now))draws++;
+    if(!window.skipLegionFrame(now)){
+      draws++;
+      if(draws===1)now+=5;
+    }
     window.scheduleLegionFrame(runner);
   }
   function step(to,raf=false){
@@ -47,7 +50,11 @@ function testScheduler(context,events,desktop=false){
     }
   }
   window.resetPacing();window.scheduleLegionFrame(runner);
-  for(let i=1;i<=60;i++)step(i*1000/60,true);
+  step(1000/60,true);
+  assert.equal(window.legionPriorWork,5);
+  step(2000/60,true);
+  assert.equal(window.legionPriorWork,desktop?0:5);
+  for(let i=3;i<=60;i++)step(i*1000/60,true);
   if(desktop){
     assert.equal(draws,60);
     for(let i=1;i<=12;i++)step(1000+i*150,true);
@@ -107,7 +114,7 @@ async function run(saver=false,desktop=false){
   let sum;
   const context={
     document,navigator:{maxTouchPoints:desktop?0:2},location:{href:base},matchMedia:()=>({matches:!desktop}),queueMicrotask,
-    window:{DecompressionStream,addEventListener:document.addEventListener},caches:{open:async()=>memory},console,crypto:globalThis.crypto,
+    addEventListener:document.addEventListener,caches:{open:async()=>memory},console,crypto:globalThis.crypto,
     TextDecoder,URL,Response,Uint8Array,ReadableStream,AbortController,performance,DecompressionStream,
     clearTimeout,setTimeout,Blob,
     fetch:async path=>{
@@ -125,6 +132,7 @@ async function run(saver=false,desktop=false){
       return {SendMessage(_,method,msg){sent.push(msg)}};
     }
   };
+  context.window=context; // Classic browser scripts share globals with window.
   vm.runInNewContext(read("play.js").toString(),context);
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(elements.play.disabled,false);
@@ -140,6 +148,7 @@ async function run(saver=false,desktop=false){
     }
     elements.meter.getAttribute=()=>"true";
     let sample=0;
+    context.performance={now:()=>sample*1500};
     function step(fps,count,p95=1000/fps){
       for(let i=0;i<count;i++){
         const data={playing:true,sample:++sample,fps,p95,stalls:0,slow:p95};
@@ -152,13 +161,23 @@ async function run(saver=false,desktop=false){
     assert.equal(step(60,1),1280);
     assert.equal(step(32,2),1120);
     assert.equal(step(25,2),960);
+    assert.equal(sent.at(-1),"quality,3");
     assert.equal(step(14,2),800);
     assert.equal(sent.at(-1),"quality,1");
     assert.equal(step(30,9),800);
     assert.equal(step(30,1),960);
-    assert.equal(sent.at(-1),"quality,0");
+    assert.equal(sent.at(-1),"quality,3");
     assert.equal(step(60,20),1280);
-    console.log("Passed: sustained desktop pressure, duplicate samples and HD recovery");
+    assert.equal(sent.at(-1),"quality,0");
+    assert.equal(step(60,8),1280);
+    assert.equal(step(13,4),800);
+    assert.equal(step(13,2),704);
+    assert.equal(step(30,10),800);
+    assert.equal(step(12,2),704);
+    assert.equal(step(30,10),704);
+    assert.equal(step(30,5),800);
+    assert.equal(step(60,45),1280);
+    console.log("Passed: desktop pressure, callback work, emergency scaling and recovery backoff");
     for(const id of ["meter","quality","touch"]){
       focused=id;elements[id].events.click();await Promise.resolve();
       assert.equal(focused,"game");

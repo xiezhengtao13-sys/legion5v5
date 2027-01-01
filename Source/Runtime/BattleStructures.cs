@@ -75,7 +75,7 @@ public sealed class BattleStructures : MonoBehaviour
             unit.ring=combat.CreateRing(definition.label,fountain ? rules.fountainRadius : radius+.3f,parent);
             if(fountain) CreateFountainIndicator(unit);
             if(!tower) unit.Pose("stand_1",true,true);
-            var building=new Building { unit=unit };
+            var building=new Building { unit=unit,scanAt=-.016f*(buildings.Count%12) };
             if(!fountain) {
                 var footprint=new GameObject("BuildingFootprint"); footprint.transform.SetParent(unit.transform,false); footprint.layer=28;
                 var box=footprint.AddComponent<CapsuleCollider>(); box.radius=radius; box.height=Mathf.Max(2,radius*2); box.center=Vector3.up*box.height*.5f;
@@ -145,6 +145,7 @@ public sealed class BattleStructures : MonoBehaviour
                         Heal(unit,target,center);
             }
             if(unit.kind!=CombatUnit.Kind.Tower && unit.kind!=CombatUnit.Kind.Fountain) continue;
+            if(building.scanAt<0)building.scanAt=Time.time-building.scanAt;
             if(Time.time>=building.scanAt && !unit.WindingUp) {
                 building.scanAt=Time.time+.2f;
                 var target=AcquireDefenceTarget(unit);
@@ -178,13 +179,13 @@ public sealed class BattleStructures : MonoBehaviour
             if(t.team==unit.team || !t.Alive)continue;
             bool minion=t.kind==CombatUnit.Kind.Minion;
             if(!minion && (soldier || t.kind!=CombatUnit.Kind.Hero))continue;
-            float d=(t.transform.position-origin).sqrMagnitude;
+            var pos=t.transform.position;
+            float d=(pos-origin).sqrMagnitude;
             if((!defense && d>=36) || minion==soldier && d>=best)continue;
             if(defense) {
                 float radius=unit.range+t.targetCollider.radius;
                 // InRange ignores elevation for the range check. Discard only
                 // targets outside that horizontal circle before visibility/rays.
-                var pos=t.transform.position;
                 float dx=pos.x-origin.x,dz=pos.z-origin.z;
                 if(dx*dx+dz*dz>radius*radius)continue;
             }
@@ -248,7 +249,7 @@ public sealed class BattleStructures : MonoBehaviour
         var agent=unit.gameObject.AddComponent<NavMeshAgent>(); agent.radius=.45f; agent.height=1.8f;
         agent.speed=unit.stats!=null ? unit.stats.moveSpeed : rules.minionSpeed; agent.acceleration=20; agent.angularSpeed=720; agent.stoppingDistance=.15f; agent.avoidancePriority=30+(Spawned%35);
         if(!agent.Warp(hit.position)) throw new Exception("Soldier navigation spawn failed");
-        soldiers.Add(new Soldier { unit=unit,agent=agent,route=lane,expires=Time.time+rules.minionLifetime }); Spawned++;
+        soldiers.Add(new Soldier { unit=unit,agent=agent,route=lane,scanAt=Time.time+.015f*(Spawned%12),expires=Time.time+rules.minionLifetime }); Spawned++;
     }
     void TickSoldier(Soldier soldier)
     {

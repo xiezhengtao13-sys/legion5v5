@@ -1,82 +1,82 @@
 {
   "format": 4,
-  "bytes": 39667940,
+  "bytes": 39658915,
   "loader": "loader-44b0a9a52839941e.js",
   "code": {
-    "size": 18336282,
+    "size": 18273326,
     "type": "application/wasm",
     "parts": [
       {
-        "name": "code-861cd2837e6b4f552aae.bin",
+        "name": "code-542472d16a69e79d9eee.bin",
         "bytes": 4194304,
-        "hash": "861cd2837e6b4f552aae4767eb2db04b0ce735d824eff0bc1f8de0bccc126a97"
+        "hash": "542472d16a69e79d9eee999dd6ffda0410533ce9f0595cad0575e6897632e171"
       },
       {
-        "name": "code-5dec69067c8bd3d7580b.bin",
-        "bytes": 1560307,
-        "hash": "5dec69067c8bd3d7580b96a3a08625fc2190872175aa550fe4991164d03317c3"
+        "name": "code-57bb059dce51f6ac29c9.bin",
+        "bytes": 1550507,
+        "hash": "57bb059dce51f6ac29c9c3dda1afa298de906b15ce0dd36c45926e0eee263419"
       }
     ]
   },
   "framework": {
-    "size": 380856,
+    "size": 381085,
     "type": "application/javascript",
     "parts": [
       {
-        "name": "framework-87bdb7886e60244a0e51.bin",
-        "bytes": 80146,
-        "hash": "87bdb7886e60244a0e51327306891254cd0d3dc65b98e46c1a687c83054e4b5e"
+        "name": "framework-82805fb06d4a912527bb.bin",
+        "bytes": 80184,
+        "hash": "82805fb06d4a912527bb61852ff0ea904842ca7d0bf0050b7a75a3e5f8e24173"
       }
     ]
   },
   "data": {
-    "size": 42010991,
+    "size": 42012533,
     "type": "application/octet-stream",
     "parts": [
       {
-        "name": "data-72052d26799a1d99e825.bin",
+        "name": "data-721ac19942cb777bb3b3.bin",
         "bytes": 4194304,
-        "hash": "72052d26799a1d99e82515abcb0ea2f8262e7e8b9e5ac82f12bc92de74dcc5c4"
+        "hash": "721ac19942cb777bb3b34f77bc8cb7495d686651c65a743dbf0fdc77cf25750d"
       },
       {
-        "name": "data-4525a0fe20c3dcd17a68.bin",
+        "name": "data-381cdb5955cf384a19be.bin",
         "bytes": 4194304,
-        "hash": "4525a0fe20c3dcd17a68f75e8bb207d2579e619c05c789e8c9db3a8764232b3f"
+        "hash": "381cdb5955cf384a19be80e1c1125d6a43c776fdb03b5b8c71d3ea9e0953d354"
       },
       {
-        "name": "data-5285664f677c78bd0517.bin",
+        "name": "data-39b00fe22187d1155e42.bin",
         "bytes": 4194304,
-        "hash": "5285664f677c78bd0517e8ce1c408558cdd8592faa5236ddf8f9e85528f4531a"
+        "hash": "39b00fe22187d1155e426c1b8e6fb58f579e9ef83d0c2ecde5a9e1ff9dc05d47"
       },
       {
-        "name": "data-b99e1c511ff82c891d72.bin",
+        "name": "data-1ab9704ae79f5c4124f2.bin",
         "bytes": 4194304,
-        "hash": "b99e1c511ff82c891d72bff35a3f477619063460bccc6197c360ef05dd3793f6"
+        "hash": "1ab9704ae79f5c4124f2077f651b14be5dc1601e7ed79114ddcf0619ea56dc98"
       },
       {
-        "name": "data-07752736ae11a8246c77.bin",
+        "name": "data-d7c7b86fb30753de40fc.bin",
         "bytes": 4194304,
-        "hash": "07752736ae11a8246c7716f259efeaa1536585d9e27866e51bc3804a6a9f5820"
+        "hash": "d7c7b86fb30753de40fc55d49ef2b7a8d517843ea39936b9a1aeafc82bb82e98"
       },
       {
-        "name": "data-b2de19ef5f5900eed4f1.bin",
+        "name": "data-c33ca0949a441f991d6d.bin",
         "bytes": 4194304,
-        "hash": "b2de19ef5f5900eed4f1d3de3967754ac58c2448a427e1eaf323b792db8287a9"
+        "hash": "c33ca0949a441f991d6d25bfb43d66a62b721926cf10031311c68c3169da59cb"
       },
       {
-        "name": "data-4fb20523f6575fab88d6.bin",
+        "name": "data-77848665aed95830c16a.bin",
         "bytes": 4194304,
-        "hash": "4fb20523f6575fab88d6c6b8e6e882436567567e538b51cc22f9749529ca362c"
+        "hash": "77848665aed95830c16af31804a421ccc16e3adf5868a30e9b373de63daca040"
       },
       {
-        "name": "data-7d2c4eea0e947168f317.bin",
+        "name": "data-6072a204e0b00f1016e9.bin",
         "bytes": 4194304,
-        "hash": "7d2c4eea0e947168f3178955924c2cd18ccfde8767765d00c92a7047994f1bac"
+        "hash": "6072a204e0b00f1016e94922191977000af8b57266058f3302fada135cea83ba"
       },
       {
-        "name": "data-00019988bdbd0bf96f03.bin",
-        "bytes": 278751,
-        "hash": "00019988bdbd0bf96f03b4926a8dd47059433d1d6b19efdc668b83b0cbbbf4a1"
+        "name": "data-5b9eb8b147d122d657c3.bin",
+        "bytes": 279488,
+        "hash": "5b9eb8b147d122d657c35a3f0884a2caa177ab9b26af44693dca5f1188c3e57a"
       }
     ]
   }
