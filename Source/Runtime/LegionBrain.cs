@@ -445,6 +445,13 @@ internal sealed partial class LegionBrain {
             breakUntil=now+2;breakReady=now+6;
             Walk(Vector3.MoveTowards(pos,u.spawn,9),"拉开");return;
         }
+        if(Tier==2 && friends>0 && enemies>0 && !gate){
+            var threat=match.GuardTarget(this);
+            if(threat && Range(threat)<=u.range+4 && game.CanDamage(u,threat) &&
+                (game.InRange(u,threat) || SafeLanding(threat.transform.position))){
+                match.peelTicks++;rotateUntil=until=0;Fight(threat,"保护后排");return;
+            }
+        }
         bool peel=Tier>0 && hero && enemies>=2 && Range(hero)<u.range+2 &&
             (role==3 || hp<.65f || hero.stunUntil>now || hero.rootUntil>now);
         if(!peel && building && (building.kind==Kind.Crystal || building.kind==Kind.Barracks && (friends>0 || !hero) ||

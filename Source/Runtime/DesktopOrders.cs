@@ -24,39 +24,63 @@ public sealed partial class CombatDemo {
         }
         GUI.color=old;
     }
-    // One queued cast plus one follow-up order. A newer cast supersedes an older one.
+    // Two quick casts can follow the current action. Keep a separate exit order.
+    struct CastRequest {
+        internal int slot;
+        internal Vector3 point;
+        internal CombatUnit target;
+    }
+    CastRequest firstCast,secondCast;
+    int castCount;
+    bool heroesOnly;
+    internal bool HeroStride=>holdA && heroesOnly;
+    internal int SecondSkill=>castCount==2 ? secondCast.slot : -1;
+    int queuedSlot=>castCount==0 ? -1 : firstCast.slot;
+    void ClearCasts(){castCount=0;firstCast=secondCast=default;}
     enum InputOrder { None, Move, Attack, Advance }
     InputOrder waiting;
     float expires,dragAt,windStarted,bountyUntil,castExpiry,heldSince,kiteScan,kitePath;
     bool dragging,holdA;
-    Vector3 queuedPoint,castPoint,kiteDestination;
-    CombatUnit queuedTarget,finisher,castTarget;
-    int queuedSlot=-1;
-    internal bool Striding=>holdA && Time.time-heldSince>=.16f;
+    Vector3 queuedPoint,kiteDestination;
+    CombatUnit queuedTarget,finisher;
+    internal bool Striding=>holdA && (heroesOnly || Time.time-heldSince>=.14f);
     internal int BufferedSkill=>queuedSlot;
     void DropInput(){
-        waiting=InputOrder.None;queuedSlot=-1;queuedTarget=castTarget=null;
+        waiting=InputOrder.None;ClearCasts();queuedTarget=null;
         dragging=holdA=false;
     }
     void ClearOrders(){DropInput();attackWalking=false;finisher=null;}
-    void StartStride(Vector3 point){
-        GroundOrder(point,Pick(Input.mousePosition),true);
+    void StartStride(Vector3 point,bool heroes){
+        dragging=false;heroesOnly=heroes;
+        if(!heroes)GroundOrder(point,Pick(Input.mousePosition),true);
+        else {waiting=InputOrder.None;attackWalking=false;finisher=null;}
         holdA=true;heldSince=Time.time;kiteScan=kitePath=0;
     }
     void TickStride(bool field){
         if(!holdA)return;
-        if(!Input.GetKey(KeyCode.A) || !Player.Alive || !skills || Player.actor.Travelling ||
+        if(!Input.GetKey(heroesOnly ? KeyCode.X : KeyCode.A)){
+            // Release the lock without cancelling a missile or swing already underway.
+            if(Striding && Player.Alive && !skills.Busy && !skills.Dashing && !skills.Channeling && !skills.Spinning){
+                attackWalking=false;
+                var a=Player.actor;
+                if(a.AttackTarget)a.ReleaseTarget(a.AttackTarget);
+                if(a.Navigable && a.Agent.hasPath && !Player.WindingUp)a.Stop();
+            }
+            holdA=false;return;
+        }
+        if(!Player.Alive || !skills || Player.actor.Travelling ||
            skills.ArmedSlot>=0 || Player.actor.TravelAim>0 || Sight!=null && Sight.armed ||
            progression && progression.ShopOpen){holdA=false;return;}
         if(!Striding || !field || queuedSlot>=0 || waiting!=InputOrder.None || Player.WindingUp ||
-           !skills.AutoAllowed || Time.time<Player.tauntUntil || Time.time<kiteScan)return;
+           skills.Dashing || !skills.AutoAllowed || Time.time<Player.tauntUntil || Time.time<kiteScan)return;
         if(!selection.rig.ProjectGround(Input.mousePosition,demo.spawn.y,out var point))return;
         attackWalking=false;
         var actor=Player.actor;
         float now=Time.time;
+        if(heroesOnly && actor.AttackTarget && !actor.AttackTarget.actor)actor.Stop();
         // A held command never chases an enemy outside basic attack range.
         if(now>=Player.nextAttackAt && now>=Player.disarmUntil){
-            var best=AttackCandidate(point);
+            var best=AttackCandidate(point,heroesOnly);
             if(best){
                 if(actor.AttackTarget!=best)Attack(best);
                 kiteScan=now+.025f;return;
@@ -89,11 +113,20 @@ public sealed partial class CombatDemo {
     void DesktopCast(int slot){
         if(!selection.rig.ProjectGround(Input.mousePosition,demo.spawn.y,out var point)){Notify("请指向战场");return;}
         var target=Pick(Input.mousePosition);
-        if(CanQueue() && skills.Remaining(slot)<=.22f && (skills.Busy || skills.Dashing || skills.Remaining(slot)>0)){
-            DropInput();queuedSlot=slot;castPoint=point;castTarget=target;
-            castExpiry=Time.time+.28f;skills.CancelAim();feedbackUntil=0;return;
+        float cd=skills.Remaining(slot);
+        bool commit=Player.WindingUp && Player.strikeAt-Time.time<=.075f;
+        if(CanQueue() && cd<=.22f && (castCount>0 || skills.Busy || skills.Dashing || cd>0 || commit)){
+            var request=new CastRequest {slot=slot,point=point,target=target};
+            if(castCount==0 || castCount==1 && firstCast.slot==slot){
+                firstCast=request;castExpiry=Time.time+.38f;castCount=1;
+            }else {secondCast=request;castCount=2;}
+            dragging=false;finisher=null;attackWalking=false;
+            skills.CancelAim();feedbackUntil=0;return;
         }
-        if(Player.actor.Cast(slot,point,target)){ClearOrders();feedbackUntil=0;}
+        if(Player.actor.Cast(slot,point,target)){
+            waiting=InputOrder.None;queuedTarget=finisher=null;ClearCasts();
+            attackWalking=dragging=false;feedbackUntil=0;
+        }
         else Notify(skills.Message);
     }
     void GroundOrder(Vector3 point,CombatUnit target,bool advance){
@@ -112,20 +145,23 @@ public sealed partial class CombatDemo {
         if(waiting==InputOrder.None && queuedSlot<0)return;
         if(!CanQueue() || skills.ArmedSlot>=0 || Player.actor.TravelAim>0 ||
            Sight!=null && Sight.armed || progression && progression.ShopOpen){DropInput();return;}
-        if(queuedSlot>=0 && Time.time>castExpiry){queuedSlot=-1;castTarget=null;Notify("连招窗口已过");}
+        if(castCount>0 && Time.time>castExpiry){ClearCasts();Notify("连招窗口已过");}
         if(Time.time>expires)waiting=InputOrder.None;
-        if(skills.Busy || skills.Dashing)return;
+        if(skills.Busy || skills.Dashing || castCount>0 && Player.WindingUp && Player.strikeAt-Time.time<=.075f)return;
         if(queuedSlot>=0){
             if(skills.Remaining(queuedSlot)>0)return;
-            int slot=queuedSlot;queuedSlot=-1;
-            var target=castTarget;castTarget=null;
+            var request=firstCast;
+            var target=request.target;
+            firstCast=secondCast;secondCast=default;castCount--;
             if(!object.ReferenceEquals(target,null) && (!target || !target.Alive || !Seen(Player.team,target)))
                 Notify("目标已丢失");
-            else if(Player.actor.Cast(slot,castPoint,target)){
+            else if(Player.actor.Cast(request.slot,request.point,target)){
                 attackWalking=false;finisher=null;feedbackUntil=0;
+                if(castCount>0)castExpiry=Time.time+.38f;
                 if(waiting!=InputOrder.None)expires=Time.time+.48f;
                 return;
             }else Notify(skills.Message);
+            ClearCasts();
         }
         if(waiting==InputOrder.None || Player.WindingUp && waiting==InputOrder.Move && Player.strikeAt-Time.time<=.075f)return;
         var kind=waiting;waiting=InputOrder.None;
@@ -161,14 +197,16 @@ public sealed partial class CombatDemo {
         }
         else if(!finisher && Time.time>=bountyUntil)Notify("射程内没有可补刀的小兵");
     }
-    CombatUnit AttackCandidate(Vector3 point){
+    CombatUnit AttackCandidate(Vector3 point,bool onlyHeroes=false){
         CombatUnit best=null;
         float distance=float.MaxValue;
         foreach(var unit in World){
             if(!unit || unit.team==Player.team || !unit.Alive || !unit.targetCollider ||
-                unit.kind==CombatUnit.Kind.Fountain || unit.team==2 && LegionMatch.Dist(unit.transform.position,point)>2)continue;
+                onlyHeroes && !unit.actor || unit.kind==CombatUnit.Kind.Fountain || unit.team==2 && LegionMatch.Dist(unit.transform.position,point)>2)continue;
             float d=LegionMatch.Dist(unit.transform.position,point);
-            if(d>=distance || LegionMatch.Dist(Player.transform.position,unit.transform.position)>Player.range+unit.targetCollider.radius ||
+            // Resist tiny cursor and animation movements when two opponents overlap.
+            if(unit==Player.actor.AttackTarget)d-=.35f;
+            if(d>=distance ||
                 !Seen(Player.team,unit) || !CanDamage(Player,unit) || !InRange(Player,unit))continue;
             best=unit;distance=d;
         }

@@ -76,7 +76,8 @@ public sealed partial class LegionMatch {
         if(Enabled)for(int team=0;team<2;team++)for(int role=0;role<5;role++)
             if(team!=0 || role!=position)yield return Choose(used,team,role);
     }
-    public void Begin() {
+    public void Begin() { foreach(var step in Deploy()){} }
+    internal IEnumerable<string> Deploy() {
         game.World.Died+=Death;
         pendingLane=occupied=position;observeAt=0;swapAfter=0;
         foreach(var plan in orders) {plan.next=plan.riverUntil=0;plan.river=null;plan.pit=null;plan.group=plan.defend=false;}
@@ -96,6 +97,7 @@ public sealed partial class LegionMatch {
                 if(!NavMesh.SamplePosition(p,out var hit,6,NavMesh.AllAreas)) throw new Exception("No walkable fountain "+team);
                 var actor=game.SpawnHero(look,team,hit.position,look.heroName);
                 bots.Add(new LegionBrain(this,actor,profiles[id],role,roles[role]));
+                if(bots.Count%2==0)yield return "部署双方英雄";
             }
         }
     }

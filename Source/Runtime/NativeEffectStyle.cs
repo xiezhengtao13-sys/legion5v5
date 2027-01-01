@@ -22,14 +22,20 @@ using UnityEngine;
         maskuoffset=r.maskuoffset;maskvoffset=r.maskvoffset;maskuscale=r.maskuscale;maskvscale=r.maskvscale;maskuvrotate=r.maskuvrotate;
     }
     void OnEnable() { target=GetComponent<Renderer>();block=new MaterialPropertyBlock();started=Time.time;Apply(); }
-    void LateUpdate() { Apply(); }
+    static readonly int Vertex=Shader.PropertyToID("_UseVertexColor"),Tint=Shader.PropertyToID("_Color"),
+        Bright=Shader.PropertyToID("_Brightness"),Uv=Shader.PropertyToID("_UVParam"),Turn=Shader.PropertyToID("_Rotate"),
+        Mask=Shader.PropertyToID("_MaskUVParam"),MaskTurn=Shader.PropertyToID("_MaskRotate");
+    void LateUpdate() {
+        if(Application.isPlaying && target && (!target.isVisible || target.forceRenderingOff))return;
+        Apply();
+    }
     public void Apply() {
         if(target==null) return;target.GetPropertyBlock(block);
-        block.SetFloat("_UseVertexColor",ignoreVertexColor ? 0 : 1);
-        if(hasColor || hasMcolor) block.SetColor("_Color",(hasColor ? color : Color.white)*(hasMcolor ? mcolor : Color.white));
-        if(hasBrightness) block.SetFloat("_Brightness",brightness);
-        if(hasUv) { block.SetVector("_UVParam",new Vector4(uoffset+uspeed*(Time.time-started),voffset+vspeed*(Time.time-started),uscale,vscale));block.SetFloat("_Rotate",uvrotate); }
-        if(hasMask) { block.SetVector("_MaskUVParam",new Vector4(maskuoffset,maskvoffset,maskuscale,maskvscale));block.SetFloat("_MaskRotate",maskuvrotate); }
+        block.SetFloat(Vertex,ignoreVertexColor ? 0 : 1);
+        if(hasColor || hasMcolor) block.SetColor(Tint,(hasColor ? color : Color.white)*(hasMcolor ? mcolor : Color.white));
+        if(hasBrightness) block.SetFloat(Bright,brightness);
+        if(hasUv) { block.SetVector(Uv,new Vector4(uoffset+uspeed*(Time.time-started),voffset+vspeed*(Time.time-started),uscale,vscale));block.SetFloat(Turn,uvrotate); }
+        if(hasMask) { block.SetVector(Mask,new Vector4(maskuoffset,maskvoffset,maskuscale,maskvscale));block.SetFloat(MaskTurn,maskuvrotate); }
         target.SetPropertyBlock(block);
     }
 }

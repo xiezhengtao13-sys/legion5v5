@@ -156,15 +156,16 @@ public sealed partial class LegionMatch {
             bool usable=cd<=0 && block.Length==0;
             bool canLevel=p.CanUpgrade(i);
             Rect cell=new Rect(x,637,canLevel ? 154 : 200,59);
-            var tone=s.ArmedSlot==i ? gold : usable ? mint : cd>0 ? new Color(1,.64f,.32f) : soft;
+            bool buffered=game.BufferedSkill==i || game.SecondSkill==i;
+            var tone=buffered || s.ArmedSlot==i ? gold : usable ? mint : cd>0 ? new Color(1,.64f,.32f) : soft;
             Box(cell,tone);
             if(skill.icon)GUI.DrawTexture(new Rect(x+4,644,44,44),skill.icon,ScaleMode.ScaleToFit);
             if(!usable)Fill(new Rect(x+4,644,44,44),new Color(.01f,.03f,.07f,.66f));
             float textWidth=cell.width-50;
             string name=ShortName(skill.name);
             Text(new Rect(x+48,638,textWidth,27),"QWE"[i]+"  "+name,name.Length>5 && canLevel ? 13 : 16,Color.white);
-            string note=cd>0 ? "冷却 "+cd.ToString("0.0")+"s" : !usable ? block : s.ArmedSlot==i ? "瞄准中" : skill.charges>0 ? "可用 ×"+s.Charges(i) : "可用";
-            if(!canLevel && usable && skill.cost>0)note+="  ·  "+skill.cost.ToString("0")+" 消耗";
+            string note=buffered ? (game.BufferedSkill==i ? "连招 1" : "连招 2") : cd>0 ? "冷却 "+cd.ToString("0.0")+"s" : !usable ? block : s.ArmedSlot==i ? "瞄准中" : skill.charges>0 ? "可用 ×"+s.Charges(i) : "可用";
+            if(!buffered && !canLevel && usable && skill.cost>0)note+="  ·  "+skill.cost.ToString("0")+" 消耗";
             Text(new Rect(x+47,664,textWidth,28),note,16,tone);
             if(cd>0)Bar(new Rect(x+3,692,cell.width-6,3),1-cd/Mathf.Max(.1f,skill.cooldown*a.CooldownMultiplier),tone);
             Text(new Rect(x+2,674,46,20),"Lv."+p.Rank(i),13,Color.white);
@@ -197,8 +198,14 @@ public sealed partial class LegionMatch {
             if(p.SkillPoints>0 && suggest<0 && s.ArmedSlot<0 && u.Alive && p.Level==2)hint="已保留技能点   ·   3 级可升级普通技能";
             if(suggest>=0 && s.ArmedSlot<0)hint="技能点 "+p.SkillPoints+"   ·   推荐升级 "+"QWE"[suggest]+"   "+ShortName(s.CurrentSkill(suggest).name)+"    按 U 加点";
             if(s.ArmedSlot<0 && !string.IsNullOrEmpty(game.Feedback))hint=game.Feedback;
-            if(s.ArmedSlot<0 && game.BufferedSkill>=0)hint="已预输入   "+"QWE"[game.BufferedSkill]+"    ·    S 取消";
-            else if(s.ArmedSlot<0 && game.Striding)hint="走砍中   ·   朝光标移动，射程内自动出手   ·   S 停止";
+            if(s.ArmedSlot<0 && game.BufferedSkill>=0)
+                hint="连招队列   "+"QWE"[game.BufferedSkill]+(game.SecondSkill>=0 ? "  接  "+"QWE"[game.SecondSkill] : "")+"    ·    S 取消";
+            else if(s.ArmedSlot<0 && game.Striding && string.IsNullOrEmpty(game.Feedback))
+                hint=(game.HeroStride ? "仅攻击英雄" : "走砍中")+"   ·   "+(u.WindingUp ? "攻击前摇" : u.nextAttackAt>Time.time ? "下次普攻 "+(u.nextAttackAt-Time.time).ToString("0.00")+" 秒" : "普攻就绪")+"   ·   松键停止";
+            if(u.Alive && s.ArmedSlot<0 && (u.MovementLocked || Time.time<u.tauntUntil)){
+                float end=Mathf.Max(Mathf.Max(u.rootUntil,u.tauntUntil),Mathf.Max(u.stunUntil,u.fearUntil));
+                if(end>Time.time)hint=(u.stunUntil>Time.time ? "眩晕" : u.fearUntil>Time.time ? "恐惧" : u.tauntUntil>Time.time ? "嘲讽" : "定身")+"   ·   移动受限 "+(end-Time.time).ToString("0.0")+" 秒";
+            }
             if(string.IsNullOrEmpty(hint)){
                 if(!u.Alive)hint="等待复活   ·   P 查看出装   ·   按住 Tab 查看战绩";
                 else if(game.selection.rig.Inspecting)hint="正在查看远处战场    ·    空格回到自己";

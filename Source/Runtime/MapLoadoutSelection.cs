@@ -78,7 +78,7 @@ public sealed class MapLoadoutSelection : MonoBehaviour
     void Update()
     {
 #if UNITY_WEBGL && !UNITY_EDITOR
-        if(checking)return;
+        if(checking || preparing)return;
 #endif
         if(MenuOpen && Time.unscaledTime>=nextPreview) {
             previewCamera.Render();
@@ -94,7 +94,38 @@ public sealed class MapLoadoutSelection : MonoBehaviour
 
 #if UNITY_WEBGL && !UNITY_EDITOR
     readonly System.Collections.Generic.Dictionary<string,AssetBundle> loaded=new System.Collections.Generic.Dictionary<string,AssetBundle>();
-    bool waiting,checking;
+    bool waiting,checking,preparing;
+    internal int prepareMs,prepareWorst;
+    internal string prepareStage;
+    // Include the cost of rendering each batch. No round logic or match clocks
+    // advance until all ten heroes, buildings and team vision are ready.
+    System.Collections.IEnumerator PrepareMatch(){
+        waiting=preparing=true;loading="准备战场";failure="";
+        prepareWorst=0;prepareStage="";
+        yield return null;
+        float start=Time.realtimeSinceStartup,scale=Time.timeScale;
+        Time.timeScale=0;
+        bool complete=false;
+        try {
+            using(var steps=combat.PrepareArena().GetEnumerator()){
+                while(true){
+                    bool more;
+                    try { more=steps.MoveNext(); }
+                    catch(Exception ex){Debug.LogException(ex);failure="战场初始化失败，请重试";break;}
+                    if(!more){complete=true;break;}
+                    loading=steps.Current;
+                    yield return null;
+                    int ms=Mathf.RoundToInt(Time.unscaledDeltaTime*1000);
+                    if(ms>prepareWorst){prepareWorst=ms;prepareStage=loading;}
+                }
+            }
+        } finally {
+            Time.timeScale=scale;
+            waiting=preparing=false;
+            prepareMs=Mathf.RoundToInt((Time.realtimeSinceStartup-start)*1000);
+        }
+        if(complete)FinishEntry();else OpenMenu();
+    }
     public bool Loading=>waiting || checking;
     public int Reviewed {get;private set;}
     public int ReviewErrors {get;private set;}
@@ -245,16 +276,23 @@ public sealed class MapLoadoutSelection : MonoBehaviour
         PlayerVisual.transform.localPosition=Vector3.zero; PlayerVisual.transform.localRotation=Quaternion.identity;
         SetLayer(PlayerVisual,0); demo.BindVisual(PlayerVisual);
         if(!demo.agent.Warp(demo.spawn)) { LastError="Spawn is not on navigation"; return false; }
+#if UNITY_WEBGL && !UNITY_EDITOR
+        if(combat && !automated){StartCoroutine(PrepareMatch());return false;}
+#endif
+        FinishEntry();
+        if(combat!=null)combat.BeginRound();
+        return true;
+    }
+    void FinishEntry(){
         demo.controlsEnabled=true; rig.controlsEnabled=!automated;
         rig.SetOverview(false); MenuOpen=false;
         if(PreviewVisual!=null) PreviewVisual.SetActive(false);
         if(previewTexture && previewTexture.IsCreated())previewTexture.Release();
-        if(combat!=null) combat.BeginRound();
+
         if(!automated) {
             try { File.WriteAllText(SavePath,SelectionJson()); LastError=null; }
             catch(Exception e) { LastError=e.Message; }
         }
-        return true;
     }
 
     public string SelectionJson()

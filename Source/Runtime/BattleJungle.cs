@@ -8,7 +8,7 @@ using UnityEngine.AI;
 public sealed class BattleJungle : MonoBehaviour
 {
     public CombatDemo combat;public BattleData.Monster[] definitions;public BattleData.Spawn[] spawns;
-    public sealed class Member { public BattleData.Spawn data;public CombatUnit unit;public NavMeshAgent agent;public bool retired; }
+    public sealed class Member { public BattleData.Spawn data;public CombatUnit unit;public NavMeshAgent agent;public bool retired;internal float repath;internal Vector3 destination; }
     public sealed class Camp { public int id;public Vector3 center;public float readyAt,interval;public bool spawned,returning;public CombatUnit target;public List<Member> members=new List<Member>(); }
     public readonly List<Camp> Camps=new List<Camp>();Transform arena;
     public IEnumerable<CombatUnit> Units { get { return Camps.SelectMany(c=>c.members).Select(m=>m.unit).Where(u=>u!=null); } }
@@ -37,7 +37,8 @@ public sealed class BattleJungle : MonoBehaviour
             combat.progression.ApplyUnit(u,d.levels[Mathf.Min(combat.progression.WorldLevel-1,d.levels.Length-1)]);
             var agent=root.AddComponent<NavMeshAgent>();agent.radius=Mathf.Min(.65f,u.targetCollider.radius);agent.height=2;agent.speed=u.stats.moveSpeed;agent.acceleration=25;agent.angularSpeed=720;agent.stoppingDistance=.1f;
             if(!agent.Warp(m.data.position)) throw new Exception("Neutral spawn outside navigation: "+m.data.id);agent.isStopped=true;
-            u.ring=combat.CreateRing("NeutralRing_"+m.data.id,u.targetCollider.radius,arena);m.unit=u;m.agent=agent;m.retired=false;
+            u.ring=combat.CreateRing("NeutralRing_"+m.data.id,u.targetCollider.radius,arena);m.unit=u;m.agent=agent;m.retired=false;m.repath=0;
+            if(u.animationPlayer)u.animationPlayer.cullingType=AnimationCullingType.BasedOnRenderers;
             u.Pose("birth",false,true);u.motionUntil=Time.time+.5f;
         }
         c.spawned=true;c.returning=false;c.target=null;c.readyAt=0;
@@ -49,7 +50,7 @@ public sealed class BattleJungle : MonoBehaviour
         c.target=source;foreach(var m in c.members) if(m.unit!=null && m.unit.Alive) { m.unit.aggro=true;m.unit.lastAttacker=source; }
     }
     public void Freeze() { foreach(var c in Camps) foreach(var m in c.members) if(m.unit!=null && !m.retired) { Stop(m);m.unit.pendingTarget=null; } }
-    void Stop(Member m) { if(m.agent!=null && m.agent.enabled && m.agent.isOnNavMesh) { m.agent.isStopped=true;m.agent.velocity=Vector3.zero; } }
+    void Stop(Member m) { if(m.agent!=null && m.agent.enabled && m.agent.isOnNavMesh && !m.agent.isStopped) { m.agent.isStopped=true;m.agent.velocity=Vector3.zero; } }
     void Return(Camp c) {
         c.returning=true;c.target=null;
         foreach(var m in c.members) if(m.unit!=null && m.unit.Alive) {
@@ -96,6 +97,9 @@ public sealed class BattleJungle : MonoBehaviour
     }
     void Move(Member m,Vector3 point,bool returning) {
         if(!m.agent.enabled || !m.agent.isOnNavMesh) return;m.agent.speed=m.unit.stats.moveSpeed*(returning ? 1.5f : m.unit.MoveMultiplier);
+        if(!m.agent.isStopped && (m.agent.hasPath || m.agent.pathPending) &&
+           (Time.time<m.repath || (point-m.destination).sqrMagnitude<.04f))return;
+        m.repath=Time.time+.10f;m.destination=point;
         m.agent.isStopped=false;m.agent.updateRotation=true;m.agent.SetDestination(point);m.unit.Pose("run",true);
     }
     public void DrawSummary(GUIStyle label) {

@@ -12,7 +12,7 @@ const handheld=matchMedia("(pointer:coarse)").matches || (navigator.maxTouchPoin
 let quality=Number(storage.read("quality",storage.read("smooth",handheld?"1":"0")));
 if(![0,1,2].includes(quality))quality=handheld?1:0;
 const modes=[
-  ["高清",1280,"1280 × 720，点击切换流畅"],
+  ["高清",1280,"最高 1280 × 720，持续掉帧时自动调整，点击切换流畅"],
   ["流畅",960,"动态分辨率 · 30 帧上限，点击切换省电"],
   ["省电",768,"768 × 432 · 20 帧上限，点击切换高清"]
 ];
@@ -37,7 +37,25 @@ function measureDisplay(){
   probeFrame=requestAnimationFrame(step);
 }
 let small=false,autoSaver=false,slowSamples=0,fastSamples=0,lastSample=0;
-let saverTrips=0;
+let saverTrips=0,hdStep=0;
+const hdWidths=[1280,1120,960,800];
+function desktopPressure(state){
+  // One window is about 1.5 seconds. Short dips and duplicate bridge messages
+  // never resize the WebGL buffer. Keep simulation, FOV and pointer units intact.
+  const severe=state.fps<20 || state.p95>=85 || state.stalls>=3;
+  const low=state.fps<(hdStep===0?43:hdStep===1?35:26) || state.p95>=(hdStep<2?45:62);
+  const stable=hdStep===3 ? state.fps>=29 && state.p95<=38 : state.fps>=54 && state.p95<=24;
+  slowSamples=low||severe ? slowSamples+1 : 0;
+  fastSamples=stable && !state.stalls && !timerPacing ? fastSamples+1 : 0;
+  const before=hdStep;
+  if(slowSamples>=2 && hdStep<3)hdStep=Math.min(3,hdStep+(severe?2:1));
+  else if(hdStep && fastSamples>=10)hdStep--;
+  if(hdStep===before)return;
+  slowSamples=fastSamples=0;
+  resizeGame();
+  if(hdStep===3 || before===3)send(hdStep===3?"quality,1":"quality,0");
+  el("quality").textContent=hdStep?"高清 · 自适应":"高清";
+}
 function setAutoSaver(active){
   if(active)saverTrips=Math.min(3,saverTrips+1);
   autoSaver=active;
@@ -53,6 +71,11 @@ let nextFrame=0,previousRate=0,sceneRate=0,pacedFrames=0,paceStart=0,measured=0;
 let timerPacing=false,timerStarts=0;
 window.scheduleLegionFrame=(()=>{
   let pending=null,raf=0,timer=0,since=0,lastRAF=0,stableFrom=0;
+  // A focused desktop tab can be throttled to 5–15 RAF callbacks/s.
+  // Keep exactly one pending callback and let the timer take over until
+  // consecutive healthy RAFs prove that the browser has recovered.
+  const desktop=()=>!handheld && quality===0 && !sceneRate;
+  const timeout=()=>desktop()?(hdStep?54:85):400;
   function dispatch(){
     const fn=pending;
     pending=null;
@@ -63,7 +86,7 @@ window.scheduleLegionFrame=(()=>{
     const now=performance.now();
     if(timerPacing){
       // A single short burst does not mean regular RAF delivery has resumed.
-      if(!stableFrom || now-lastRAF>=80)stableFrom=now;
+      if(!stableFrom || now-lastRAF>=(desktop()?42:80))stableFrom=now;
       lastRAF=now;
       if(now-stableFrom<500){
         raf=requestAnimationFrame(animate);
@@ -81,7 +104,7 @@ window.scheduleLegionFrame=(()=>{
       timerPacing=false;
       return;
     }
-    const now=performance.now(),left=400-(now-since);
+    const now=performance.now(),left=timeout()-(now-since);
     if(!timerPacing && left>0){
       timer=setTimeout(watch,Math.ceil(left));return;
     }
@@ -92,7 +115,7 @@ window.scheduleLegionFrame=(()=>{
   }
   function arm(){
     if(!pending||timer||document.hidden)return;
-    timer=setTimeout(watch,timerPacing?Math.max(4,Math.ceil(nextFrame-performance.now())):400);
+    timer=setTimeout(watch,timerPacing?Math.max(4,Math.ceil(nextFrame-performance.now())):timeout());
   }
   document.addEventListener("visibilitychange",()=>{
     clearTimeout(timer);timer=0;timerPacing=false;lastRAF=0;
@@ -106,7 +129,7 @@ window.scheduleLegionFrame=(()=>{
   };
 })();
 function skipLegionFrame(now){
-  const rate=sceneRate || (autoSaver||quality===2 ? 20 : quality===1||timerPacing ? 30 : 0);
+  const rate=sceneRate || (autoSaver||quality===2 ? 20 : quality===1||hdStep===3||timerPacing ? 30 : 0);
   if(rate!==previousRate){nextFrame=paceStart=measured=0;previousRate=rate}
   if(!rate){paceStart=0;measured=0;return false}
   if(now+.8<nextFrame)return true;
@@ -146,10 +169,12 @@ function sampleQuality(state,heap){
       (state.managed>0?" · 托管 "+state.managed+" MiB":"");
     const times=state.p95!=null?(timerPacing?" · 备用调度":"")+"\nP95 "+state.p95+" ms · 最慢 "+state.slow+" ms · 慢帧 "+state.stalls:"";
     const work=state.units!=null?" · 单位 "+state.units+" · 特效 "+state.fx+" · 弹道 "+state.shots:"";
-    el("stats").textContent=info+times+work;
+    const start=state.natural&&state.openingMs ? "\n计时后最慢（首分钟）"+state.openingMs+" ms @ "+(state.openingAt/1000).toFixed(2)+" s · 准备 "+state.prepareMs+" ms · "+state.prepareStage+" "+state.prepareWorst+" ms":"";
+    el("stats").textContent=info+times+work+start;
     el("stats").classList.toggle("hot",state.p95>=80||state.stalls>=2);
   }
   if(baseline>0)el("stats").title="启动前页面刷新率约 "+baseline+" FPS";
+  if(!handheld && quality===0){desktopPressure(state);return;}
   if(quality!==1)return;
   // Wait for sustained pressure at the lower resolution before limiting particles
   // and frame rate. A steady 20 FPS is the best the saver can report.
@@ -177,7 +202,7 @@ el("meter").onclick=()=>{
   else if(!running)measureDisplay();
 };
 function resizeGame(){
-  const width=handheld&&(autoSaver||quality===2)?640:small?768:modes[quality][1];
+  const width=!handheld && quality===0?hdWidths[hdStep]:handheld&&(autoSaver||quality===2)?640:small?768:modes[quality][1];
   if(canvas.width!==width){canvas.width=width;canvas.height=width*9/16}
 }
 function applyQuality(){
@@ -187,7 +212,7 @@ function applyQuality(){
   el("quickQuality").textContent=modes[quality][0];
   el("quickQuality").title=modes[quality][2];
   document.body?.classList.toggle("saver",quality===2);
-  saverTrips=0;small=autoSaver=false;slowSamples=fastSamples=0;resizeGame();
+  saverTrips=hdStep=0;small=autoSaver=false;slowSamples=fastSamples=0;resizeGame();
   send("quality,"+quality);
 }
 applyQuality();
@@ -224,10 +249,10 @@ canvas.addEventListener("contextmenu",e=>e.preventDefault());
 canvas.addEventListener("wheel",e=>e.preventDefault(),{passive:false});
 canvas.addEventListener("pointerdown",()=>canvas.focus({preventScroll:true}));
 canvas.addEventListener("keydown",e=>{
-  if(["Tab","Space","F9","F10","KeyA","KeyC","KeyS","KeyP","KeyY","KeyU"].includes(e.code) && !e.metaKey && !e.ctrlKey && !e.altKey||e.ctrlKey&&["KeyQ","KeyW","KeyE"].includes(e.code))e.preventDefault();
+  if(["Tab","Space","F9","F10","KeyA","KeyX","KeyC","KeyS","KeyP","KeyY","KeyU"].includes(e.code) && !e.metaKey && !e.ctrlKey && !e.altKey||e.ctrlKey&&["KeyQ","KeyW","KeyE"].includes(e.code))e.preventDefault();
 });
 async function init(){
-  const info=await fetch("build.json?v=11",{cache:"no-cache"});
+  const info=await fetch("build.json?v=12",{cache:"no-cache"});
   if(!info.ok)throw Error("无法获取游戏版本");
   build=await info.json();
   if(build.format!==4)throw Error("版本正在更新");
@@ -355,7 +380,7 @@ async function start(){
         return {parsedBody};
       },
       streamingAssetsUrl:"StreamingAssets",
-      productName:"Legion5v5",companyName:"Legion",productVersion:"0.11.0",
+      productName:"Legion5v5",companyName:"Legion",productVersion:"0.12.0",
       matchWebGLToCanvasSize:false,devicePixelRatio:1,
       showBanner:(text,kind)=>{if(kind==="error")fail(Error("游戏启动异常")); console.warn(text)}
     },p=>{

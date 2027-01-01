@@ -25,7 +25,7 @@ public sealed class WebPilot : MonoBehaviour {
     bool aiming;
     bool pendingTrial,trial,natural;
     LegionBrain testPlayer;
-    int completedHits,completedGames,blueWins,completedCS,completedCasts,completedGroups,totalFocus,totalControl;
+    int completedHits,completedGames,blueWins,completedCS,completedCasts,completedGroups,totalFocus,totalControl,totalPeels;
     float matchStart;
     void Pilot(){
         var m=game.Legion;
@@ -69,7 +69,7 @@ public sealed class WebPilot : MonoBehaviour {
             pendingTrial=false;
             if(game.Heroes.Count!=10)return;
             trial=true;trialStart=regroupAt=Time.time;
-            completedHits=completedGames=blueWins=completedCS=completedCasts=completedGroups=totalFocus=totalControl=0;
+            completedHits=completedGames=blueWins=completedCS=completedCasts=completedGroups=totalFocus=totalControl=totalPeels=0;frame.openingMs=frame.openingAt=0;
             if(natural)Pilot();
             else foreach(var u in game.structures.Units)if(u.kind==Kind.Crystal)u.health=u.maxHealth=100000000;
         }
@@ -78,7 +78,7 @@ public sealed class WebPilot : MonoBehaviour {
             if(game.structures.MatchEnded){
                 completedHits+=game.HitsDelivered;completedGames++;
                 completedCS+=game.Legion.playerCS;completedCasts+=game.skills.Casts;completedGroups+=testPlayer.groups;
-                totalFocus+=game.Legion.assistsOnFocus;totalControl+=game.Legion.controlDelays;
+                totalFocus+=game.Legion.assistsOnFocus;totalControl+=game.Legion.controlDelays;totalPeels+=game.Legion.peelTicks;
                 if(game.structures.Winner==0)blueWins++;
                 game.ResetRound();Pilot();
             }
@@ -106,7 +106,9 @@ public sealed class WebPilot : MonoBehaviour {
         public bool battle,menu,alive,aiming,valid,playing;
         public int fps,slow,p95,stalls,units,fx,shots,managed,castCount,slot,points,meters;
         public string why,loading,pauseReason;
-        public int sample,collections,rounds,wins,cs,casts,groupTicks,focusTicks,ccDeferrals;
+        public int sample,collections,rounds,wins,cs,casts,groupTicks,focusTicks,ccDeferrals,peels;
+        public int prepareMs,prepareWorst,openingMs,openingAt;
+        public string prepareStage;
         public bool natural;
         public bool paused,checking,legion;
         public int selected,reviewed,failed,elapsed,trialSeconds,hits,frames;
@@ -316,6 +318,10 @@ public sealed class WebPilot : MonoBehaviour {
             samples=stalls=0;slowest=0;statAt=now;frame.fps=frame.slow=frame.p95=frame.stalls=frame.frames=0;
         }
         else {
+            if(trial && Time.time-trialStart<60){
+                int delta=Mathf.RoundToInt(Time.unscaledDeltaTime*1000);
+                if(delta>frame.openingMs){frame.openingMs=delta;frame.openingAt=Mathf.RoundToInt((Time.time-trialStart)*1000);}
+            }
             samples++;slowest=Mathf.Max(slowest,Time.unscaledDeltaTime);
             frameTimes[Mathf.Clamp(Mathf.RoundToInt(Time.unscaledDeltaTime*1000),0,1000)]++;
             if(Time.unscaledDeltaTime>=.1f)stalls++;
@@ -357,6 +363,11 @@ public sealed class WebPilot : MonoBehaviour {
             frame.groupTicks=completedGroups+testPlayer.groups;
             frame.focusTicks=totalFocus+game.Legion.assistsOnFocus;
             frame.ccDeferrals=totalControl+game.Legion.controlDelays;
+            frame.peels=totalPeels+game.Legion.peelTicks;
+#if UNITY_WEBGL && !UNITY_EDITOR
+            frame.prepareMs=game.selection.prepareMs;frame.prepareWorst=game.selection.prepareWorst;
+            frame.prepareStage=game.selection.prepareStage;
+#endif
         }
         if(trial && frame.elapsed>=trialLength && !game.Paused){trial=false;testPlayer=null;game.Pause(true,"complete");}
         frame.playing=playing;frame.menu=menu;frame.battle=battle;frame.alive=battle && game.Player.Alive;

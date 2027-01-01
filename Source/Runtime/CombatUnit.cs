@@ -193,9 +193,13 @@ public sealed partial class CombatUnit : MonoBehaviour
             fogHidden=hide;
         }
         // The navigation actor owns world movement; retain the clip's actual bone curves.
-        if(visual!=null) visual.transform.localPosition=Vector3.zero;
+        if(visual!=null){
+            var root=visual.transform;
+            if(root.localPosition.sqrMagnitude>1e-10f)root.localPosition=Vector3.zero;
+        }
         if(ring!=null) {
-            ring.transform.position=transform.position+Vector3.up*.04f;
+            var at=transform.position+Vector3.up*.04f;
+            if((ring.transform.position-at).sqrMagnitude>1e-8f)ring.transform.position=at;
             int tint=Alive ? team : -2;
             if(tinted==ring && tint==lastTint)return;
             tinted=ring;lastTint=tint;

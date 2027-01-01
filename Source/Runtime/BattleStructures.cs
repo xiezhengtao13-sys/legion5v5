@@ -53,7 +53,8 @@ public sealed class BattleStructures : MonoBehaviour
             Schedule.Validate();
         }
     }
-    public void BeginRound(Transform parent)
+    public void BeginRound(Transform parent) { foreach(var step in Build(parent)){} }
+    internal IEnumerable<string> Build(Transform parent)
     {
         EndRound(); arena=parent; MatchEnded=false; Winner=-1; ResultCount=Waves=Spawned=PathFailures=0; Healed=0;
         Scheduled=Schedule!=null && combat.progression!=null && combat.progression.Enabled;
@@ -84,6 +85,7 @@ public sealed class BattleStructures : MonoBehaviour
                 building.obstacle=obstacle;
             }
             buildings.Add(building);
+            if(buildings.Count%6==0)yield return "布置防御塔与兵营";
         }
     }
     void CreateFountainIndicator(CombatUnit unit)
@@ -137,7 +139,10 @@ public sealed class BattleStructures : MonoBehaviour
                 continue;
             }
             if(unit.kind==CombatUnit.Kind.Fountain) {
-                foreach(var target in combat.World) if(target.kind==CombatUnit.Kind.Hero || target.kind==CombatUnit.Kind.Minion) Heal(unit,target);
+                var center=unit.transform.position;
+                foreach(var target in combat.World)
+                    if(target.kind==CombatUnit.Kind.Hero || target.kind==CombatUnit.Kind.Minion && target.health<target.maxHealth)
+                        Heal(unit,target,center);
             }
             if(unit.kind!=CombatUnit.Kind.Tower && unit.kind!=CombatUnit.Kind.Fountain) continue;
             if(Time.time>=building.scanAt && !unit.WindingUp) {
@@ -188,9 +193,9 @@ public sealed class BattleStructures : MonoBehaviour
         }
         return winner;
     }
-    void Heal(CombatUnit fountain,CombatUnit target)
+    void Heal(CombatUnit fountain,CombatUnit target,Vector3 center)
     {
-        if(target.team!=fountain.team || !target.Alive || (target.transform.position-fountain.transform.position).sqrMagnitude>rules.fountainRadius*rules.fountainRadius) return;
+        if(target.team!=fountain.team || !target.Alive || (target.transform.position-center).sqrMagnitude>rules.fountainRadius*rules.fountainRadius) return;
         float restored=Mathf.Min(target.maxHealth-target.health,rules.fountainHeal*Time.deltaTime); target.health+=restored; Healed+=restored;
         if(target.actor!=null && target.actor.Skills!=null) target.actor.Skills.Refill(40*Time.deltaTime);
     }
@@ -229,6 +234,7 @@ public sealed class BattleStructures : MonoBehaviour
         if(!NavMesh.SamplePosition(position,out var hit,2,NavMesh.AllAreas)) { PathFailures++; return; }
         var prefab=profile==null ? minionPrefabs[lane.team] : wavePrefabs[profile.modelIndex];
         var unit=Create(prefab,hit.position,lane.team,(lane.team==0 ? "蓝" : "红")+LaneName(lane.lane)+(profile?.label ?? "小兵"));
+        if(unit.animationPlayer)unit.animationPlayer.cullingType=AnimationCullingType.BasedOnRenderers;
         unit.kind=CombatUnit.Kind.Minion; unit.lane=lane.lane; unit.canRespawn=false;
         unit.shotSpeed=0;unit.targetCollider.radius=.4f;
         if(profile!=null) {
@@ -247,14 +253,18 @@ public sealed class BattleStructures : MonoBehaviour
     void TickSoldier(Soldier soldier)
     {
         var unit=soldier.unit;
-        soldier.agent.speed=(unit.stats!=null ? unit.stats.moveSpeed : rules.minionSpeed)*unit.MoveMultiplier;
+        float speed=(unit.stats!=null ? unit.stats.moveSpeed : rules.minionSpeed)*unit.MoveMultiplier;
+        if(soldier.agent.speed!=speed)soldier.agent.speed=speed;
         if(Time.time<unit.fearUntil && unit.controlSource!=null) {
             unit.pendingTarget=null;Vector3 requested=unit.transform.position+(unit.transform.position-unit.controlSource.transform.position).normalized*3;NavMeshHit hit;
             if(NavMesh.SamplePosition(requested,out hit,1,NavMesh.AllAreas)) MoveSoldier(soldier,hit.position);return;
         }
         if(unit.MovementLocked) { soldier.agent.isStopped=true;soldier.agent.velocity=Vector3.zero;unit.pendingTarget=null;
             if(!unit.AttackLocked && soldier.target!=null && soldier.target.Alive && combat.InRange(unit,soldier.target)) { combat.TryWindup(unit,soldier.target);combat.ResolveWindup(unit); }return; }
-        if(Time.time>=soldier.scanAt && !unit.WindingUp) {
+        // A committed attack already has a target. ResolveWindup rechecks
+        // range, line of sight and life at impact; never spend a ray per idle frame.
+        if(unit.WindingUp){combat.ResolveWindup(unit);return;}
+        if(Time.time>=soldier.scanAt) {
             soldier.scanAt=Time.time+.3f;
             soldier.target=BestTarget(unit,false);
             if(soldier.target==null && soldier.point>=soldier.route.waypoints.Length) soldier.target=Objective(unit.team,unit.lane,unit.transform.position);
@@ -262,7 +272,9 @@ public sealed class BattleStructures : MonoBehaviour
         if(Time.time<unit.tauntUntil && unit.controlSource!=null && unit.controlSource.Alive) soldier.target=unit.controlSource;
         if(soldier.target!=null && soldier.target.Alive && combat.Seen(unit.team,soldier.target) && combat.CanDamage(unit,soldier.target)) {
             if(combat.InRange(unit,soldier.target)) {
-                soldier.agent.isStopped=true; soldier.agent.velocity=Vector3.zero; soldier.agent.updateRotation=false; combat.TryWindup(unit,soldier.target);
+                if(!soldier.agent.isStopped){soldier.agent.isStopped=true;soldier.agent.velocity=Vector3.zero;}
+                if(soldier.agent.updateRotation)soldier.agent.updateRotation=false;
+                combat.TryWindup(unit,soldier.target);
             } else MoveSoldier(soldier,Approach(soldier.target,unit.transform.position));
         } else if(soldier.point<soldier.route.waypoints.Length) {
             Vector3 point=soldier.route.waypoints[soldier.point];

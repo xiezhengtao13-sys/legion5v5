@@ -111,8 +111,22 @@ internal sealed partial class LegionBrain {
            Range(hero)>Danger-.5f || enemies<friends && hp>.7f || hero.rootUntil>now || hero.stunUntil>now)return false;
         Vector3 away=pos-hero.transform.position;away.y=0;
         Vector3 q=pos+(away.normalized+(u.spawn-pos).normalized*.45f).normalized*1.7f;
+        if(Tier==2 && friends>0){
+            // Sidestep away from a crowded ally, unless it brings a second enemy closer.
+            Vector3 space=Vector3.zero;
+            foreach(var a in game.Heroes){
+                if(a==actor || !a.Unit.Alive || !game.Seen(team,a.Unit))continue;
+                float d=Range(a.Unit);
+                if(d<(a.Unit.team==team ? 3.5f : 5f))
+                    space+=(pos-a.transform.position).normalized*(a.Unit.team==team ? .7f : 1);
+            }
+            space.y=0;
+            var side=q+Vector3.ClampMagnitude(space,1.3f);
+            if(Dist(side,hero.transform.position)>Range(hero) && SafeLanding(side) &&
+               !NavMesh.Raycast(pos,side,out var wall,NavMesh.AllAreas))q=side;
+        }
         if(!SafeLanding(q) || NavMesh.Raycast(pos,q,out var hit,NavMesh.AllAreas))return false;
-        kites++;kiteReady=now+1.3f;breakUntil=now+.31f;Walk(q,"走砍");return true;
+        kites++;kiteReady=now+(Tier==2 ? .82f : 1.3f);breakUntil=now+.31f;Walk(q,"走砍");return true;
     }
     bool Distress(HeroActor ally) {
         if(!ally || !ally.Unit.Alive || ally.Unit.team!=team)return false;

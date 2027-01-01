@@ -15,7 +15,7 @@ const hash=b=>createHash("sha256").update(b).digest("hex");
 const read=name=>fs.readFileSync(root+name);
 // Model an otherwise responsive browser that delivers WebGL RAF at 1 Hz.
 // The real Unity runner schedules its next frame before returning.
-function testScheduler(context,events){
+function testScheduler(context,events,desktop=false){
   let now=0,focused=true,uid=0,draws=0,inputs=0;
   const pending=new Map(),timers=new Map();
   const {window,document}=context;
@@ -48,6 +48,21 @@ function testScheduler(context,events){
   }
   window.resetPacing();window.scheduleLegionFrame(runner);
   for(let i=1;i<=60;i++)step(i*1000/60,true);
+  if(desktop){
+    assert.equal(draws,60);
+    for(let i=1;i<=12;i++)step(1000+i*150,true);
+    assert(draws>=109 && draws<=115,"Desktop RAF fallback: "+draws);
+    assert.equal(vm.runInNewContext("timerStarts",context),1);
+    const before=draws;
+    document.hidden=true;events.visibilitychange();step(3300);
+    assert.equal(draws,before);
+    assert.equal(timers.size,0);
+    document.hidden=false;events.visibilitychange();
+    for(let i=1;i<=60;i++)step(3300+i*1000/60,true);
+    assert.equal(draws-before,60);assert.equal(pending.size,1);
+    console.log("Passed: desktop 150ms RAF gaps, background suspension and recovery");
+    return;
+  }
   assert.equal(draws,30);assert.equal(inputs,0);
   step(1399);assert.equal(draws,30);
   step(2000,true);step(3000,true);
@@ -118,11 +133,32 @@ async function run(saver=false,desktop=false){
   assert(sum);
   if(desktop){
     assert.equal(focused,"game");
-    for(const code of ["Tab","Space","KeyA","KeyC","KeyS","KeyU","KeyY","F9","F10"]){
+    for(const code of ["Tab","Space","KeyA","KeyX","KeyC","KeyS","KeyU","KeyY","F9","F10"]){
       let captured=false;
       elements.game.events.keydown({code,preventDefault:()=>captured=true});
       assert(captured,code);
     }
+    elements.meter.getAttribute=()=>"true";
+    let sample=0;
+    function step(fps,count,p95=1000/fps){
+      for(let i=0;i<count;i++){
+        const data={playing:true,sample:++sample,fps,p95,stalls:0,slow:p95};
+        context.sampleQuality(data,224*1048576);
+        context.sampleQuality(data,224*1048576);
+      }
+      return elements.game.width;
+    }
+    assert.equal(step(35,1),1280);
+    assert.equal(step(60,1),1280);
+    assert.equal(step(32,2),1120);
+    assert.equal(step(25,2),960);
+    assert.equal(step(14,2),800);
+    assert.equal(sent.at(-1),"quality,1");
+    assert.equal(step(30,9),800);
+    assert.equal(step(30,1),960);
+    assert.equal(sent.at(-1),"quality,0");
+    assert.equal(step(60,20),1280);
+    console.log("Passed: sustained desktop pressure, duplicate samples and HD recovery");
     for(const id of ["meter","quality","touch"]){
       focused=id;elements[id].events.click();await Promise.resolve();
       assert.equal(focused,"game");
@@ -130,6 +166,7 @@ async function run(saver=false,desktop=false){
     elements.guide.open=true;focused="guide";elements.quality.events.click();
     await Promise.resolve();assert.equal(focused,"guide");
     console.log("Passed: desktop HD, hotkeys and toolbar focus restoration");
+    testScheduler(context,events,true);
     return {fetched,sum};
   }
   if(saver)return {fetched,sum};

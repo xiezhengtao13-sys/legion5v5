@@ -115,7 +115,9 @@ public sealed partial class CombatDemo : MonoBehaviour
         lineMaterial=new Material(Shader.Find("PC Demo/Transparent Effect"));
     }
 
-    public void BeginRound()
+    public void BeginRound() { foreach(var step in PrepareArena()){} }
+    // The WebGL lobby consumes one batch per frame. In-game rematches remain atomic.
+    internal IEnumerable<string> PrepareArena()
     {
         ClearOrders();orderUntil=feedbackUntil=0;confirmAction=0;
         selection.rig.shop=progression;
@@ -123,7 +125,7 @@ public sealed partial class CombatDemo : MonoBehaviour
         RoundActive=true; HitsDelivered=Kills=PlayerDeaths=Revivals=0;
         if(progression!=null) progression.PrepareRound();
         if(structures!=null && structures.waveAsset!=null && progression.Enabled && !Application.isBatchMode && Map==null) {
-            Map=new BattleMap(this); Map.Capture();
+            Map=new BattleMap(this); Map.Capture();yield return "绘制小地图";
         }
         demo.externalControl=true; demo.agent.updateRotation=true;
         Player=demo.pawn.GetComponent<CombatUnit>() ?? demo.pawn.gameObject.AddComponent<CombatUnit>();
@@ -136,7 +138,21 @@ public sealed partial class CombatDemo : MonoBehaviour
         Player.ring=CreateRing("PlayerRing",.75f,arena.transform);
         var actor=Player.GetComponent<HeroActor>() ?? Player.gameObject.AddComponent<HeroActor>();
         actor.Initialize(this,Player,demo.agent,loadout,skills);Heroes.Add(actor);
-        if(structures!=null) { structures.BeginRound(arena.transform);if(progression!=null) progression.BeginRound();if(jungle!=null) jungle.BeginRound(arena.transform);Status="跟随小兵推进；先推防御塔和兵营，再摧毁主水晶。";if(Legion!=null && Legion.Enabled) { Legion.Begin();Sight=new TeamVision(this);if(effects)effects.sight=Sight;Status="5v5 人机 · 你的位置为"+Legion.Role+"\n按 F9 查看双方英雄战况"; } }
+        yield return "准备英雄";
+        if(structures!=null) {
+            foreach(var step in structures.Build(arena.transform))yield return step;
+            if(progression!=null)progression.BeginRound();
+            if(jungle!=null)jungle.BeginRound(arena.transform);
+            Status="跟随小兵推进；先推防御塔和兵营，再摧毁主水晶。";
+            if(Legion!=null && Legion.Enabled) {
+                foreach(var step in Legion.Deploy())yield return step;
+                yield return "部署双方英雄";
+                Sight=new TeamVision(this);
+                if(effects)effects.sight=Sight;
+                Status="5v5 人机 · 你的位置为"+Legion.Role+"\n按 F9 查看双方英雄战况";
+                yield return "建立战争迷雾";
+            }
+        }
         else {
             for(int i=0;i<enemySpawns.Length;i++) Enemies.Add(CreateUnit(enemyPrefab,enemySpawns[i],1,"练习敌人 "+(i+1),true));
             Ally=CreateUnit(allyPrefab,allySpawn,0,"友方练习目标",false);
@@ -333,8 +349,8 @@ public sealed partial class CombatDemo : MonoBehaviour
             if(!eyeClick && !onMap && skills!=null && skills.ArmedSlot>=0 && Input.GetMouseButtonDown(0) && !skills.PointerOverHud(Input.mousePosition)) DesktopCast(skills.ArmedSlot);
             if(Input.GetMouseButtonDown(1))holdA=false;
             bool field=!eyeClick && !onMap && (!skills || !skills.PointerOverHud(Input.mousePosition));
-            if(field && Input.GetKeyDown(KeyCode.A) && skills && skills.ArmedSlot<0 && traveler.TravelAim==0 &&
-                selection.rig.ProjectGround(Input.mousePosition,demo.spawn.y,out var attackPoint))StartStride(attackPoint);
+            if(field && (Input.GetKeyDown(KeyCode.A) || Input.GetKeyDown(KeyCode.X)) && Player.Alive && skills && skills.ArmedSlot<0 && traveler.TravelAim==0 &&
+                selection.rig.ProjectGround(Input.mousePosition,demo.spawn.y,out var attackPoint))StartStride(attackPoint,Input.GetKeyDown(KeyCode.X));
             if(field && Input.GetKeyDown(KeyCode.C) && Player.Alive && skills && skills.ArmedSlot<0 && traveler.TravelAim==0 &&
                selection.rig.ProjectGround(Input.mousePosition,demo.spawn.y,out var lastPoint))LastHit(lastPoint);
             if(field && Input.GetMouseButtonDown(1)) {

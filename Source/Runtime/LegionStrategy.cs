@@ -7,16 +7,49 @@ using static LegionMatch;
 
 public sealed partial class LegionMatch {
     // One short-lived focus for the hard side. Only visible, locally contested targets qualify.
-    CombatUnit teamFocus;
+    CombatUnit teamFocus,diver,protectedAlly;
+    LegionBrain guard;
+    internal int peelTicks;
+    // Assign just one nearby protector. The remaining allies can keep their focus.
+    void ProtectCarry(){
+        var previous=guard;
+        guard=null;diver=protectedAlly=null;
+        float best=float.NegativeInfinity;
+        foreach(var enemy in game.Heroes){
+            var x=enemy.Unit;
+            if(!x.Alive || x.team!=0 || x.Stasis || !game.Seen(1,x))continue;
+            var ally=enemy.AttackTarget;
+            if(!ally || !ally.Alive || ally.team!=1 || !ally.actor || ally.range<5 || ally.Stasis)continue;
+            float gap=Dist(ally.transform.position,x.transform.position);
+            if(gap>5 || gap>x.range+ally.HitRadius+1.5f || gap>3 && ally.health>ally.maxHealth*.7f)continue;
+            foreach(var bot in bots){
+                var a=bot.actor;
+                var u=a.Unit;
+                if(u==ally || u.team!=1 || !u.Alive || u.AttackLocked || a.Travelling ||
+                   u.health<u.maxHealth*.36f || bot.role!=3 && bot.role!=0 && bot.role!=4)continue;
+                float d=Dist(u.transform.position,x.transform.position);
+                if(d>u.range+4 || d>9)continue;
+                float score=(bot.role==3 ? 3 : 0)+(bot==previous ? 1.5f : 0)+
+                    6*(1-ally.health/ally.maxHealth)-Mathf.Max(0,d-u.range)-gap*.4f;
+                if(score>best){guard=bot;diver=x;protectedAlly=ally;best=score;}
+            }
+        }
+    }
+    internal CombatUnit GuardTarget(LegionBrain bot){
+        if(bot!=guard || !diver || !diver.Alive || !protectedAlly || !protectedAlly.Alive ||
+           !game.Seen(1,diver) || Dist(diver.transform.position,protectedAlly.transform.position)>5.5f)return null;
+        return diver;
+    }
     float focusCheck;
     readonly Dictionary<CombatUnit,float> pendingControl=new Dictionary<CombatUnit,float>();
     internal int assistsOnFocus,controlDelays;
     void ResetFocus(){
-        teamFocus=null;focusCheck=0;pendingControl.Clear();assistsOnFocus=controlDelays=0;
+        teamFocus=protectedAlly=diver=null;guard=null;peelTicks=0;focusCheck=0;pendingControl.Clear();assistsOnFocus=controlDelays=0;
     }
     void SelectFocus(){
         if(difficulty!=2 || Time.time<focusCheck)return;
-        focusCheck=Time.time+.24f;
+        focusCheck=Time.time+.22f;
+        ProtectCarry();
         CombatUnit best=null;float score=float.NegativeInfinity;
         foreach(var enemy in game.Heroes){
             var x=enemy.Unit;
@@ -33,6 +66,8 @@ public sealed partial class LegionMatch {
                 if(!u.AttackLocked && d<=u.range+x.HitRadius+2)ready++;
             }
             if(nearby<2 || ready==0 || defenders==0)continue;
+            // Do not spend a full team's cooldowns on a kill already in flight.
+            if(x.health<=game.IncomingBasic(x,1,.28f,null))continue;
             var victim=enemy.AttackTarget;
             bool pressure=victim && victim.team==1 && victim.actor && victim.range>=5 &&
                 victim.health<victim.maxHealth*.65f && Dist(q,victim.transform.position)<x.range+2;

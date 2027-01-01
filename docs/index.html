@@ -8,11 +8,11 @@
 <link rel="icon" href="crest.svg">
 <link rel="stylesheet" href="screen.css?v=9">
 <link rel="stylesheet" href="touch.css?v=8">
-<script defer src="play.js?v=11"></script>
+<script defer src="play.js?v=12"></script>
 <script defer src="touch.js?v=81"></script>
 <link rel="stylesheet" href="gallery.css?v=10">
 <script defer src="gallery.js?v=10"></script>
-<script defer src="report.js?v=11"></script>
+<script defer src="report.js?v=12"></script>
 </head>
 <body>
 <header>
@@ -59,7 +59,7 @@
   </div>
   <div id="cover">
     <div class="intro">
-      <div class="tag">LEGION　 /　 5 V 5　 ·　 v0.11.0</div>
+      <div class="tag">LEGION　 /　 5 V 5　 ·　 v0.12.0</div>
       <h1>自由之战</h1>
       <h2>单人战场　<span>◆</span>　人机对战</h2>
       <p class="desc">选一路，与四名 AI 队友推塔，摧毁敌方主水晶。<br>右键移动或攻击，Q / W / E 施法，Y 快速出装。</p>
@@ -76,7 +76,7 @@
   <div class="actions"><button id="touch" aria-pressed="false">触控</button><button id="quality">画质</button><button id="help">指南</button><button id="full"><svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 7V2H7M13 2H18V7M18 13V18H13M7 18H2V13"/></svg> 全屏</button></div>
 </section>
 <p id="touchTip" hidden>建议横屏并选择玩家界面。左手移动，右手拖动瞄准，松手施放。长时间游玩可点画质切换至「省电」。</p>
-<aside><span>右键　移动 / 攻击</span><span>A　攻击移动 / 按住走砍</span><span>C　补刀</span><span>S　停止</span><span>Q W E　技能</span><span>U　加点</span><span>Y　快购</span><span>P　商店</span><span>B　回城</span><span>Tab　战绩</span></aside>
+<aside><span>右键　移动 / 攻击</span><span>A　按住走砍</span><span>X　只打英雄</span><span>C　补刀</span><span>S　停止</span><span>Q W E　技能</span><span>U　加点</span><span>Y　快购</span><span>P　商店</span><span>B　回城</span><span>Tab　战绩</span></aside>
 <footer><strong>版权声明</strong>　非官方重建版，仅供参考与学习使用，不涉及任何商业价值，不用于任何商业用途。<br>相关版权归原权利人所有。如有侵权，请<a href="https://github.com/xiezhengtao13-sys/legion5v5/issues/new" rel="noopener" target="_blank">联系删除</a>，核实后将及时处理。　<a href="OFL.txt">字体许可</a></footer>
 </main>
 <dialog id="guide">
@@ -87,7 +87,7 @@
     <dt>移动或攻击 / 停止</dt><dd>右键 / S</dd>
     <dt>持续走位</dt><dd>按住右键拖动地面</dd>
     <dt>补刀，不追出射程</dt><dd>C</dd>
-    <dt>攻击移动 / 持续走砍</dt><dd>点按 A / 按住 A</dd>
+    <dt>攻击移动 / 持续走砍</dt><dd>点按 A / 按住 A，按住 X 仅攻击英雄</dd>
     <dt>朝光标直接施法</dt><dd>Q　W　E</dd>
     <dt>瞄准后左键施放，右键取消</dt><dd>Shift + 技能键</dd>
     <dt>推荐加点 / 自选加点</dt><dd>U / 点击升级</dd>
@@ -100,8 +100,8 @@
     <dt>开发者界面</dt><dd>F10</dd>
     <dt>取消瞄准、关闭商店或暂停</dt><dd>Esc</dd>
   </dl>
-  <p>按住 A，将光标指向你要移动的方向。英雄会在两次攻击之间走位，并优先攻击射程内靠近光标的目标。按 S 立即停下。自己血条下的金条表示攻击前摇，青条表示下一次普攻的等待时间。按 C 优先补光标附近的金色小兵，没有合适目标时保持原指令。补刀估算考虑在途普攻，实际结果受其他伤害影响。</p>
-  <p>施法即将结束时可提前按下一次技能键，再右键点地安排施法后走位。按 S 清除待执行指令。橙色数字表示你的物理伤害，蓝色表示魔法伤害，红色表示你受到的伤害。</p>
+  <p>施法中可预输入后续两个技能，金色技能栏显示顺序。右键可安排连招后的撤步。按住 A，将光标指向你要移动的方向。英雄会在两次攻击之间走位，并优先攻击射程内靠近光标的目标。按住 X 只攻击射程内的敌方英雄。松开走砍键停止跟随，按 S 急停并清空连招。自己血条下的金条表示攻击前摇，青条表示下一次普攻的等待时间。按 C 优先补光标附近的金色小兵，没有合适目标时保持原指令。补刀估算考虑在途普攻，实际结果受其他伤害影响。</p>
+  <p>施法前会重新检查视野和目标。橙色数字表示你的物理伤害，蓝色表示魔法伤害，红色表示你受到的伤害。</p>
   <p>技能达到等级要求后会出现金色升级提示。比如阿图鲁 2 级时可以先存点，3 级再升级 Q 或 W。</p>
   <p>商店默认显示当前英雄的推荐出装。左键查看配方，右键购买。在泉水才能交易，已有配件自动抵扣。离开泉水后，左侧卡片显示下一件装备和差价。也可自选购买目标，Y 优先购买该目标或配件。补刀提示按普通攻击估算，不含暴击和额外特效。</p>
   <p>传送时点击己方塔或眼位，支持点小地图。移动、受伤或施法会打断吟唱。双方都能看到眼，站在敌眼上静止 2 秒即可排眼。</p>
